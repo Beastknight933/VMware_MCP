@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json.schemastore.org/mcp-settings.json",
+  "mcpServers": {
+    "vmware-workstation-native": {
+      "command": "python",
+      "args": ["-m", "vmware_mcp", "--transport", "stdio"],
+      "env": {
+        "VMWARE_MCP_DEPLOYMENT_MODE": "native_windows",
+        "VMWARE_MCP_LOG_LEVEL": "INFO",
+        "PYTHONUNBUFFERED": "1"
+      }
+    },
+    "vmware-workstation-docker": {
+      "url": "http://127.0.0.1:8000/mcp",
+      "description": "Universal VMware Workstation MCP Server (Docker Container Runtime)"
+    }
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "universal-vmware-mcp": {
+      "command": "python",
+      "args": ["-m", "vmware_mcp", "--transport", "stdio"],
+      "env": {
+        "PYTHONUNBUFFERED": "1",
+        "VMWARE_MCP_DEPLOYMENT_MODE": "native_windows"
+      }
+    }
+  }
+}

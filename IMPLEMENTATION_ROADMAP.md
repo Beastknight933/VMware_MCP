@@ -191,17 +191,28 @@ flowchart TD
   - Author `docker-compose.yml`:
     - Port mapping: `8000:8000` for client MCP connections.
     - Environment variables: `VMWARE_MCP_DEPLOYMENT_MODE=docker`, `VMWARE_MCP_BRIDGE_URL=http://host.docker.internal:8698`, `VMWARE_MCP_BRIDGE_TOKEN`.
-    - Volume mounts for VM storage directories if direct access is desired.
+    - Volume mounts: persistent data and logs volume `vmware_mcp_data:/home/mcpuser/.vmware_mcp`.
+    - Restart policy: `restart: unless-stopped`, graceful `SIGTERM` stop signals.
+    - Health checks: probes `/health` endpoint every 20s.
   - Implement Dynamic Capability Registry:
-    - Exposes `deployment_mode` (`native_windows` vs `docker_container`), `host_bridge_status` (`connected`, `disconnected`, `in_process`), and `gui_available`.
+    - Exposes `deployment_mode` (`native_windows` vs `docker`), `host_bridge_status` (`configured`, `in_process`, `disconnected`), and `gui_available`.
     - Automatically populates capability matrix on MCP server startup.
+  - Health & Diagnostics Subsystem:
+    - Custom Starlette routes `@server.custom_route("/health")` and `/ping`.
+    - Standalone container healthcheck CLI `python -m vmware_mcp.health`.
+  - Host Endpoint Discovery:
+    - `host_discovery.py` discovering `host.docker.internal`, Linux `/proc/net/route` default gateway, and candidate fallbacks.
+  - Multi-Tier Secret Injection:
+    - Supports Docker secrets (`/run/secrets/bridge_token`), `.env`, and persistent token files.
+  - Universal MCP Client Configurations:
+    - Documented and verified configuration examples for Google Antigravity, OpenAI Codex, Claude Code, and generic stdio/HTTP clients in `docs/CLIENT_CONFIGURATION.md` and `examples/clients/`.
   - Unified Tool Surface Compliance:
     - All 131 tools registered identically across both deployment modes.
     - When running in Docker without a connected Host Bridge, GUI and host-specific tools cleanly return structured `ERR_UNSUPPORTED_CAPABILITY` with remediation instructions; **never** return simulated success.
   - Dual-Mode Quality Assurance:
-    - Run test suite against both native local bridge and mocked remote container bridge.
+    - Run test suite against both native local bridge and container bridge client.
 - **Verification Gate**:
-  - Verified in `tests/test_docker_dual_deployment.py` (7 passed) and complete test suite (158 passed in ~37s). Container starts cleanly, exposes Streamable HTTP MCP on port 8000, connects to Host Bridge, executes VM lifecycle and guest commands, and handles disconnected bridge gracefully.
+    - Validated in `tests/test_docker_dual_deployment.py` (7 tests) and `tests/test_mcp_client_compatibility.py` (16 tests) with official `mcp.client.session.ClientSession`. Complete project test suite: **184 passed in ~50s (100% pass rate)**.
 
 ---
 

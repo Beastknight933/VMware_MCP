@@ -351,36 +351,48 @@ class RemoteHostBridgeClient(HostBridgeClient):
         method: str = "GET",
         body_bytes: Optional[bytes] = None,
         headers: Optional[Dict[str, str]] = None,
+        max_retries: int = 1,
     ) -> Dict[str, Any]:
-        """Perform a synchronous HTTP request with timeout."""
+        """Perform a synchronous HTTP request with timeout and automatic retry on connection hiccups."""
+        import time
+
         url = f"{self.bridge_url}{endpoint}"
         hdrs = headers or {}
 
         req = urllib.request.Request(url, data=body_bytes, headers=hdrs, method=method)
-        try:
-            with urllib.request.urlopen(req, timeout=self.timeout_sec) as resp:
-                resp_bytes = resp.read()
-                return json.loads(resp_bytes.decode("utf-8"))
-        except urllib.error.HTTPError as e:
-            err_body = e.read().decode("utf-8", errors="replace")
+        attempts = 0
+        while True:
+            attempts += 1
             try:
-                err_json = json.loads(err_body)
-                return err_json
-            except Exception:
-                raise VMwareBridgeError(f"Host Bridge HTTP error {e.code}: {e.reason}")
-        except urllib.error.URLError as e:
-            raise VMwareUnsupportedCapabilityError(
-                capability="windows_host_bridge",
-                deployment_mode="docker",
-                details={"bridge_url": self.bridge_url, "error": str(e.reason)},
-                remediation=(
-                    "Windows Host Bridge daemon is not reachable at "
-                    f"{self.bridge_url}. Launch the bridge on the Windows desktop: "
-                    "`python -m vmware_mcp.bridge`"
-                ),
-            )
-        except Exception as e:
-            raise VMwareBridgeError(f"Host Bridge communication failed: {e}")
+                with urllib.request.urlopen(req, timeout=self.timeout_sec) as resp:
+                    resp_bytes = resp.read()
+                    return json.loads(resp_bytes.decode("utf-8"))
+            except urllib.error.HTTPError as e:
+                err_body = e.read().decode("utf-8", errors="replace")
+                try:
+                    err_json = json.loads(err_body)
+                    return err_json
+                except Exception:
+                    raise VMwareBridgeError(f"Host Bridge HTTP error {e.code}: {e.reason}")
+            except urllib.error.URLError as e:
+                if attempts <= max_retries:
+                    time.sleep(0.3)
+                    continue
+                raise VMwareUnsupportedCapabilityError(
+                    capability="windows_host_bridge",
+                    deployment_mode="docker",
+                    details={"bridge_url": self.bridge_url, "error": str(e.reason)},
+                    remediation=(
+                        "Windows Host Bridge daemon is not reachable at "
+                        f"{self.bridge_url}. Launch the bridge on the Windows desktop: "
+                        "`python -m vmware_mcp.bridge`"
+                    ),
+                )
+            except Exception as e:
+                if attempts <= max_retries:
+                    time.sleep(0.3)
+                    continue
+                raise VMwareBridgeError(f"Host Bridge communication failed: {e}")
 
     async def ping(self) -> Dict[str, Any]:
         loop = asyncio.get_running_loop()
@@ -457,9 +469,16 @@ def get_host_bridge(config: Optional[VMwareMCPConfig] = None) -> HostBridgeClien
 
     cfg = config or get_config()
     if cfg.deployment_mode.lower() == "docker":
+        from vmware_mcp.discovery.host_discovery import resolve_active_bridge_url
+        effective_url = resolve_active_bridge_url(
+            configured_url=cfg.bridge_url,
+            port=cfg.bridge_port,
+            probe_candidates=False,  # Lazy probe on demand to avoid blocking initialization
+        )
+        effective_token = cfg.get_effective_bridge_token()
         _bridge_client_instance = RemoteHostBridgeClient(
-            bridge_url=cfg.bridge_url,
-            token=cfg.bridge_token,
+            bridge_url=effective_url,
+            token=effective_token,
             timeout_sec=cfg.bridge_timeout_sec,
         )
     else:

@@ -77,6 +77,10 @@ class VMwareMCPConfig(BaseSettings):
         default="INFO",
         description="Logging level (DEBUG, INFO, WARNING, ERROR, CRITICAL)",
     )
+    log_file: Optional[Path] = Field(
+        default_factory=lambda: Path.home() / ".vmware_mcp" / "logs" / "server.log",
+        description="Optional file destination for persistent server logs",
+    )
     audit_log_enabled: bool = Field(
         default=True,
         description="Whether to record structured JSONL audit logs of all tool executions",
@@ -133,6 +137,51 @@ class VMwareMCPConfig(BaseSettings):
         default=30.0,
         description="Timeout in seconds for Host Bridge IPC calls",
     )
+
+    def get_effective_bridge_token(self) -> Optional[str]:
+        """
+        Resolve the effective bridge pairing token using multi-tier secret discovery:
+        1. Direct configuration or environment variable `VMWARE_MCP_BRIDGE_TOKEN`.
+        2. Configured token file `VMWARE_MCP_BRIDGE_TOKEN_FILE`.
+        3. Standard Docker secret mounts (`/run/secrets/bridge_token`, `/run/secrets/vmware_mcp_bridge_token`).
+        4. User profile persistent token storage (`~/.vmware_mcp/bridge_token.json`).
+        """
+        import json
+
+        # 1. Direct configured value
+        if self.bridge_token and self.bridge_token.strip():
+            return self.bridge_token.strip()
+
+        # Candidate secret files to check in order of priority
+        candidates: List[Path] = []
+        if self.bridge_token_file:
+            candidates.append(Path(self.bridge_token_file))
+
+        # Standard container secret mounts
+        candidates.extend([
+            Path("/run/secrets/bridge_token"),
+            Path("/run/secrets/vmware_mcp_bridge_token"),
+            Path.home() / ".vmware_mcp" / "bridge_token.json",
+        ])
+
+        for path in candidates:
+            try:
+                if path.is_file():
+                    content = path.read_text(encoding="utf-8").strip()
+                    if not content:
+                        continue
+                    if content.startswith("{"):
+                        data = json.loads(content)
+                        tok = data.get("bridge_token") or data.get("token")
+                        if tok and isinstance(tok, str) and tok.strip():
+                            return tok.strip()
+                    else:
+                        # Plain text token file (common in Docker secrets)
+                        return content
+            except Exception:
+                continue
+
+        return None
 
 
 # Singleton instance

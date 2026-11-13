@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "vmware-workstation": {
+      "command": "python",
+      "args": ["-m", "vmware_mcp", "--transport", "stdio"],
+      "env": {
+        "VMWARE_MCP_DEPLOYMENT_MODE": "native_windows",
+        "VMWARE_MCP_LOG_LEVEL": "INFO"
+      }
+    },
+    "vmware-workstation-docker": {
+      "url": "http://127.0.0.1:8000/mcp"
+    }
+  }
+}

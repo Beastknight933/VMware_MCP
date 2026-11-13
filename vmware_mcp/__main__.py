@@ -68,7 +68,7 @@ def main() -> None:
     if args.install_path:
         config.vmware_install_path = args.install_path
 
-    setup_logger(level=config.log_level)
+    setup_logger(level=config.log_level, log_file=config.log_file)
 
     try:
         server = create_server(config)

@@ -56,7 +56,7 @@ USER mcpuser
 EXPOSE 8000
 
 # Health check verifies HTTP /health or MCP responsiveness
-HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
-    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)" || exit 1
+HEALTHCHECK --interval=20s --timeout=5s --start-period=10s --retries=3 \
+    CMD python -m vmware_mcp.health --url http://127.0.0.1:8000/health || exit 1
 
 ENTRYPOINT ["python", "-m", "vmware_mcp", "--transport", "http"]

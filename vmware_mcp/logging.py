@@ -3,9 +3,11 @@ Structured Logging with Credential Redaction for VMware MCP.
 """
 
 import logging
+from logging.handlers import RotatingFileHandler
+from pathlib import Path
 import re
 import sys
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 # Regex patterns for sensitive credentials in CLI arguments and headers
 _SENSITIVE_PATTERNS = [
@@ -34,23 +36,49 @@ class RedactingFormatter(logging.Formatter):
         return redact_sensitive_data(original)
 
 
-def setup_logger(name: str = "vmware_mcp", level: str = "INFO") -> logging.Logger:
+def setup_logger(
+    name: str = "vmware_mcp",
+    level: str = "INFO",
+    log_file: Optional[Path] = None,
+) -> logging.Logger:
     """
     Configure and return a structured logger.
-    CRITICAL: Logs are directed strictly to stderr to prevent corrupting stdio JSON-RPC MCP framing.
+    CRITICAL: Console logs are directed strictly to stderr to prevent corrupting stdio JSON-RPC MCP framing.
+    Optionally appends to a persistent rotating file log.
     """
     logger = logging.getLogger(name)
     logger.setLevel(getattr(logging, level.upper(), logging.INFO))
 
-    # Avoid duplicate handlers if already configured
-    if not logger.handlers:
+    formatter = RedactingFormatter(
+        fmt="[%(asctime)s] [%(levelname)s] [%(name)s] %(message)s",
+        datefmt="%Y-%m-%d %H:%M:%S",
+    )
+
+    # Ensure stderr stream handler exists
+    has_stream_handler = any(isinstance(h, logging.StreamHandler) and not isinstance(h, RotatingFileHandler) for h in logger.handlers)
+    if not has_stream_handler:
         handler = logging.StreamHandler(sys.stderr)
-        formatter = RedactingFormatter(
-            fmt="[%(asctime)s] [%(levelname)s] [%(name)s] %(message)s",
-            datefmt="%Y-%m-%d %H:%M:%S",
-        )
         handler.setFormatter(formatter)
         logger.addHandler(handler)
+
+    # Attach file handler if requested and not already present
+    if log_file:
+        try:
+            log_path = Path(log_file)
+            log_path.parent.mkdir(parents=True, exist_ok=True)
+            has_file_handler = any(isinstance(h, RotatingFileHandler) and getattr(h, "baseFilename", None) == str(log_path.resolve()) for h in logger.handlers)
+            if not has_file_handler:
+                file_handler = RotatingFileHandler(
+                    filename=str(log_path),
+                    maxBytes=10 * 1024 * 1024,  # 10 MB per log segment
+                    backupCount=5,
+                    encoding="utf-8",
+                )
+                file_handler.setFormatter(formatter)
+                logger.addHandler(file_handler)
+        except Exception:
+            # Graceful fallback to stderr if file cannot be created
+            pass
 
     return logger
 
