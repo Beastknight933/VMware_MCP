@@ -32,6 +32,9 @@ class LifecycleEngine:
     @classmethod
     async def power_on(cls, vmx_path: Path, headless: bool = True) -> Dict[str, Any]:
         """Power on virtual machine with pre-flight lock checks and state verification."""
+        from vmware_mcp.security.permissions import OperationType, PermissionController
+        PermissionController.check_permission("power_on", OperationType.MUTATE)
+
         vmrun_bin = cls._require_vmrun()
         norm_path = vmx_path.resolve()
 
@@ -103,6 +106,9 @@ class LifecycleEngine:
         timeout_sec: float = 60.0,
     ) -> Dict[str, Any]:
         """Power off virtual machine (graceful soft shutdown or forced hard power-cut)."""
+        from vmware_mcp.security.permissions import OperationType, PermissionController
+        PermissionController.check_permission("power_off", OperationType.MUTATE)
+
         vmrun_bin = cls._require_vmrun()
         norm_path = vmx_path.resolve()
 
@@ -160,6 +166,9 @@ class LifecycleEngine:
     @classmethod
     async def restart(cls, vmx_path: Path, mode: str = "soft") -> Dict[str, Any]:
         """Reboot the virtual machine."""
+        from vmware_mcp.security.permissions import OperationType, PermissionController
+        PermissionController.check_permission("restart", OperationType.MUTATE)
+
         vmrun_bin = cls._require_vmrun()
         norm_path = vmx_path.resolve()
         reset_mode = "soft" if mode.lower() == "soft" else "hard"
@@ -177,6 +186,9 @@ class LifecycleEngine:
     @classmethod
     async def suspend(cls, vmx_path: Path, mode: str = "soft") -> Dict[str, Any]:
         """Suspend virtual machine execution state to disk."""
+        from vmware_mcp.security.permissions import OperationType, PermissionController
+        PermissionController.check_permission("suspend", OperationType.MUTATE)
+
         vmrun_bin = cls._require_vmrun()
         norm_path = vmx_path.resolve()
         suspend_mode = "soft" if mode.lower() == "soft" else "hard"
@@ -196,6 +208,9 @@ class LifecycleEngine:
     @classmethod
     async def pause(cls, vmx_path: Path) -> Dict[str, Any]:
         """Pause vCPU execution in memory."""
+        from vmware_mcp.security.permissions import OperationType, PermissionController
+        PermissionController.check_permission("pause", OperationType.MUTATE)
+
         vmrun_bin = cls._require_vmrun()
         norm_path = vmx_path.resolve()
 
@@ -221,6 +236,9 @@ class LifecycleEngine:
     @classmethod
     async def unpause(cls, vmx_path: Path) -> Dict[str, Any]:
         """Resume paused vCPU execution."""
+        from vmware_mcp.security.permissions import OperationType, PermissionController
+        PermissionController.check_permission("unpause", OperationType.MUTATE)
+
         vmrun_bin = cls._require_vmrun()
         norm_path = vmx_path.resolve()
 

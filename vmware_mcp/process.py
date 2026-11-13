@@ -82,6 +82,10 @@ class ProcessRunner:
         if not args:
             raise ValueError("Command arguments cannot be empty.")
 
+        # Security check: Validate binary against sanctioned whitelist
+        from vmware_mcp.security.host_guard import HostGuard
+        HostGuard.validate_command_binary(args[0])
+
         lock = await self.get_vm_lock(vmx_lock_target)
 
         async with lock:

@@ -208,6 +208,10 @@ class VMXConfigEngine:
         if not norm_path.is_file():
             raise FileNotFoundError(f"VMX file does not exist: {norm_path}")
 
+        if not dry_run:
+            from vmware_mcp.security.permissions import OperationType, PermissionController
+            PermissionController.check_permission("vmx_apply_changes", OperationType.MUTATE)
+
         current_entries = VMXParser.parse_file(norm_path)
         state = await StateInspector.inspect(norm_path)
 

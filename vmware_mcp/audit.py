@@ -11,6 +11,7 @@ import uuid
 
 from vmware_mcp.config import get_config
 from vmware_mcp.logging import logger, redact_sensitive_data
+from vmware_mcp.security.redactor import SecretRedactor
 
 
 class AuditLogger:
@@ -31,19 +32,7 @@ class AuditLogger:
 
     def _sanitize_dict(self, data: Any) -> Any:
         """Recursively redact sensitive strings within parameter dictionaries."""
-        if isinstance(data, dict):
-            sanitized = {}
-            for k, v in data.items():
-                if any(secret_term in k.lower() for secret_term in ("pass", "token", "secret", "cred", "key")):
-                    sanitized[k] = "[REDACTED]"
-                else:
-                    sanitized[k] = self._sanitize_dict(v)
-            return sanitized
-        elif isinstance(data, list):
-            return [self._sanitize_dict(item) for item in data]
-        elif isinstance(data, str):
-            return redact_sensitive_data(data)
-        return data
+        return SecretRedactor.redact(data)
 
     def record_event(
         self,

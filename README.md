@@ -3,7 +3,7 @@
 [![Architecture](https://img.shields.io/badge/Architecture-Modular%20Multi--Engine-blue.svg)](ARCHITECTURE.md)
 [![Compatibility](https://img.shields.io/badge/Target-VMware%20Workstation%2025H2-green.svg)](COMPATIBILITY.md)
 [![Protocol](https://img.shields.io/badge/Protocol-Model%20Context%20Protocol%20(MCP)-orange.svg)](API_REFERENCE.md)
-[![Tests](https://img.shields.io/badge/Tests-122%20Passing-brightgreen.svg)](tests/)
+[![Tests](https://img.shields.io/badge/Tests-141%20Passing-brightgreen.svg)](tests/)
 [![Tools](https://img.shields.io/badge/Tools-131%20Exposed-purple.svg)](API_REFERENCE.md)
 [![License](https://img.shields.io/badge/License-Apache%202.0-lightgrey.svg)](LICENSE)
 
@@ -28,11 +28,11 @@ python -m pip install -r requirements.txt
 # Run server over standard stdio
 python -m vmware_mcp
 
-# Or run automated test suite (122 tests passing)
+# Or run automated test suite (141 tests passing)
 python -m pytest -v
 ```
 
-Full setup instructions for Windows, environment variables, and client configs (Antigravity, Claude, Codex) are in [WINDOWS_SETUP.md](file:///c:/Users/gaumi/Documents/GitHub/VMware_MCP/WINDOWS_SETUP.md).
+Full setup instructions, prerequisites, and client configurations are detailed in [INSTALLATION.md](file:///c:/Users/gaumi/Documents/GitHub/VMware_MCP/INSTALLATION.md) and [CONFIGURATION.md](file:///c:/Users/gaumi/Documents/GitHub/VMware_MCP/CONFIGURATION.md).
 
 ---
 
@@ -101,22 +101,33 @@ Full setup instructions for Windows, environment variables, and client configs (
 
 ---
 
-## 🔒 Security & Architecture Guarantees
-- **Strict Credential Isolation**: Hypervisor/host credentials and guest OS accounts are never mixed. All guest passwords and keys are encrypted using AES-128-CBC and scrubbed from all logs.
-- **Multi-Backend In-Guest Routing**: Primary communication flows directly through hypervisor-level VMware Tools (`vmrun`), with transparent fallback to SSH (`paramiko`) or WinRM (`PowerShell Remoting`) when network ports are available.
-- **Never Blindly Rewrites**: Uses VMware 25H2 `dictTool.exe` as a first-class mutation engine, preserving unrelated lines, casing, and format.
-- **Dry-Run Mode**: Every hardware and configuration tool supports `dry_run=True` with detailed change previews.
-- **Automatic Backups**: Creates timestamped backups before any persistent configuration changes.
+## 🔒 Security & Hardening Guarantees (Phase 8 Production Hardening)
+- **Granular Privilege Separation**: Operation classification (`READ`, `MUTATE`, `DESTRUCTIVE`) enforced at internal engine level.
+- **Global Read-Only Mode**: Instant locking of all hypervisor mutations while permitting planning dry-runs (`dry_run=True`).
+- **Destructive Operation Confirmation**: Mandatory confirmation token verification prevents accidental VM and snapshot deletion.
+- **PathGuard Confinement**: Strict boundary verification, null-byte poison detection, and defense against legacy Windows DOS device names (`CON`, `PRN`, `AUX`, `NUL`, `COM1-9`, `LPT1-9`).
+- **Critical Root Protection**: Impossible to accidentally delete host roots (`C:\`, `C:\Windows`, user profiles, `Documents`, `Desktop`).
+- **Command Injection Immunity**: Subprocesses spawned exclusively via argument vectors (`List[str]`) with `shell=False`.
+- **Host Binary Whitelisting**: `HostGuard` blocks arbitrary execution of unwhitelisted host binaries.
+- **Encrypted In-Guest Credential Vault**: Machine-bound AES-GCM encryption for stored guest OS passwords.
+- **Automated Secret Scrubbing**: `SecretRedactor` recursively redacts credentials, private keys, and tokens from all logs, tool returns, and audit entries.
 
 ---
 
-## 📚 Architectural & Research Documentation
+## 📚 Complete Project Documentation
 
-1. [ARCHITECTURE.md](file:///c:/Users/gaumi/Documents/GitHub/VMware_MCP/ARCHITECTURE.md) - System architecture, multi-engine design, Mermaid sequence diagrams, state machines, and verification protocol.
-2. [CAPABILITY_MATRIX.md](file:///c:/Users/gaumi/Documents/GitHub/VMware_MCP/CAPABILITY_MATRIX.md) - Exhaustive empirical matrix mapping 72 VMware operations across REST, CLI, VMX, Guest, Host, and GUI layers.
-3. [API_REFERENCE.md](file:///c:/Users/gaumi/Documents/GitHub/VMware_MCP/API_REFERENCE.md) - Complete JSON Schema specification of all 131 exposed MCP tools.
-4. [COMPATIBILITY.md](file:///c:/Users/gaumi/Documents/GitHub/VMware_MCP/COMPATIBILITY.md) - Deep comparative analysis of VMware Workstation 25H2 vs 26H1, Hyper-V/WHP coexistence, and Linux guest support.
-5. [SECURITY_MODEL.md](file:///c:/Users/gaumi/Documents/GitHub/VMware_MCP/SECURITY_MODEL.md) - Privilege separation, path traversal containment, credential hygiene, and structured JSONL audit logging.
-6. [IMPLEMENTATION_ROADMAP.md](file:///c:/Users/gaumi/Documents/GitHub/VMware_MCP/IMPLEMENTATION_ROADMAP.md) - 7-phase roadmap, milestone gates, and quality assurance framework.
-7. [RESEARCH_SOURCES.md](file:///c:/Users/gaumi/Documents/GitHub/VMware_MCP/RESEARCH_SOURCES.md) - Forensic inspection of local 25H2 binaries, official Swagger schemas, and critique of existing open-source MCP projects.
-8. [WINDOWS_SETUP.md](file:///c:/Users/gaumi/Documents/GitHub/VMware_MCP/WINDOWS_SETUP.md) - Detailed installation, configuration, and client integration guide for Windows hosts.
+1. [INSTALLATION.md](file:///c:/Users/gaumi/Documents/GitHub/VMware_MCP/INSTALLATION.md) - Complete Windows host installation guide, prerequisites, virtual environments, and verification commands.
+2. [CONFIGURATION.md](file:///c:/Users/gaumi/Documents/GitHub/VMware_MCP/CONFIGURATION.md) - Exhaustive environment variables guide, operational modes, and security configurations.
+3. [SECURITY.md](file:///c:/Users/gaumi/Documents/GitHub/VMware_MCP/SECURITY.md) - Multi-layered threat model, defense-in-depth architecture, and security hardening specifications.
+4. [TOOL_CATALOG.md](file:///c:/Users/gaumi/Documents/GitHub/VMware_MCP/TOOL_CATALOG.md) - Authoritative catalog of all 131 exposed MCP tools with parameter schemas and descriptions.
+5. [TROUBLESHOOTING.md](file:///c:/Users/gaumi/Documents/GitHub/VMware_MCP/TROUBLESHOOTING.md) - Practical diagnosis and remediation for Hyper-V/WHP, lock collisions, DHCP leases, and permissions.
+6. [TEST_REPORT.md](file:///c:/Users/gaumi/Documents/GitHub/VMware_MCP/TEST_REPORT.md) - Formal test report documenting 141 passing tests against VMware Workstation Pro 25H2.
+7. [ARCHITECTURE.md](file:///c:/Users/gaumi/Documents/GitHub/VMware_MCP/ARCHITECTURE.md) - System architecture, multi-engine design, Mermaid sequence diagrams, state machines, and verification protocol.
+8. [CAPABILITY_MATRIX.md](file:///c:/Users/gaumi/Documents/GitHub/VMware_MCP/CAPABILITY_MATRIX.md) - Empirical matrix mapping 72 VMware operations across REST, CLI, VMX, Guest, Host, and GUI layers.
+9. [API_REFERENCE.md](file:///c:/Users/gaumi/Documents/GitHub/VMware_MCP/API_REFERENCE.md) - Complete JSON Schema specification of all 131 exposed MCP tools.
+10. [COMPATIBILITY.md](file:///c:/Users/gaumi/Documents/GitHub/VMware_MCP/COMPATIBILITY.md) - Deep comparative analysis of VMware Workstation 25H2 vs 26H1, Hyper-V/WHP coexistence, and Linux guest support.
+11. Client Configurations:
+    - [Antigravity Client Config](file:///c:/Users/gaumi/Documents/GitHub/VMware_MCP/clients/antigravity.json)
+    - [Claude Code Config](file:///c:/Users/gaumi/Documents/GitHub/VMware_MCP/clients/claude_code.json)
+    - [OpenAI Codex Config](file:///c:/Users/gaumi/Documents/GitHub/VMware_MCP/clients/codex.json)
+    - [Generic MCP Config](file:///c:/Users/gaumi/Documents/GitHub/VMware_MCP/clients/generic_mcp.json)

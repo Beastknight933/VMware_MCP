@@ -33,6 +33,9 @@ class ProvisioningEngine:
     ) -> Dict[str, Any]:
         """Create a new virtual machine using native VMware 25H2 tooling."""
         config = get_config()
+        from vmware_mcp.security.permissions import OperationType, PermissionController
+        PermissionController.check_permission("create_vm", OperationType.MUTATE)
+
         clean_name = name.strip()
 
         dest_dir = target_dir or (config.default_vms_dir / clean_name)
@@ -127,6 +130,9 @@ class ProvisioningEngine:
         clone_name: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Clone an existing VM (full or linked clone via vmrun clone)."""
+        from vmware_mcp.security.permissions import OperationType, PermissionController
+        PermissionController.check_permission("clone_vm", OperationType.MUTATE)
+
         env = EnvironmentDetector.detect()
         vmrun_bin = env.install_path / "vmrun.exe" if env.install_path else None
         if not vmrun_bin or not vmrun_bin.is_file():
@@ -181,7 +187,31 @@ class ProvisioningEngine:
         target_name_match: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Safely delete virtual machine files with verification and inventory cleanup."""
+        from vmware_mcp.security.permissions import OperationType, PermissionController
+        PermissionController.check_permission(
+            "delete_vm",
+            OperationType.DESTRUCTIVE,
+            confirmation_token="CONFIRM_DELETE" if confirm_destruction else None,
+        )
+
         norm_path = vmx_path.resolve()
+        vm_dir = norm_path.parent
+
+        # Critical security check: Never delete protected system or user roots
+        critical_roots = {
+            Path("C:/").resolve(),
+            Path("C:/Windows").resolve(),
+            Path("C:/Program Files").resolve(),
+            Path("C:/Program Files (x86)").resolve(),
+            Path.home().resolve(),
+            (Path.home() / "Documents").resolve(),
+            (Path.home() / "Desktop").resolve(),
+        }
+        if vm_dir.resolve() in critical_roots:
+            raise VMwareSecurityError(
+                message=f"Safety violation: Refusing to delete protected root directory '{vm_dir}'.",
+                code="ERR_PROTECTED_ROOT_DELETION",
+            )
 
         # Guardrails: Explicit confirmation token required
         if not confirm_destruction:
@@ -227,7 +257,6 @@ class ProvisioningEngine:
             except Exception as e:
                 logger.warning(f"vmrun deleteVM fallback to filesystem deletion: {e}")
 
-        vm_dir = norm_path.parent
         if not deleted_via_vmrun and vm_dir.is_dir():
             shutil.rmtree(vm_dir, ignore_errors=True)
 

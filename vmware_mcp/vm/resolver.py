@@ -93,13 +93,5 @@ class VMResolver:
     @classmethod
     def _validate_path_confinement(cls, path: Path) -> None:
         """Guard against arbitrary path traversal outside configured boundaries."""
-        config = get_config()
-        path_str = str(path).lower()
-
-        # Check if path starts with any allowed root (if configured)
-        if config.allowed_roots:
-            matched = any(path_str.startswith(root.lower()) for root in config.allowed_roots)
-            # If not in allowed_roots, allow user's home directory as safe baseline
-            home_dir = str(Path.home()).lower()
-            if not matched and not path_str.startswith(home_dir):
-                logger.warning(f"Path '{path}' is outside designated allowed_roots.")
+        from vmware_mcp.security.path_guard import PathGuard
+        PathGuard.validate_contained_path(path)

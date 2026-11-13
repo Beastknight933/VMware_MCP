@@ -30,10 +30,11 @@ async def test_vm_get_info_and_state():
     res_list = await server.call_tool("vm_list", {})
     data_list = json.loads(res_list.content[0].text)
 
-    if not data_list["vms"]:
-        pytest.skip("No VMs present on host to test vm_get_info.")
+    candidates = [v for v in data_list["vms"] if v.get("exists_on_disk") and Path(v["vmx_path"]).is_file()]
+    if not candidates:
+        pytest.skip("No valid VMs present on host disk to test vm_get_info.")
 
-    target_vm = data_list["vms"][0]
+    target_vm = candidates[0]
     target_name = target_vm["display_name"]
 
     # 1. Test vm_get_info

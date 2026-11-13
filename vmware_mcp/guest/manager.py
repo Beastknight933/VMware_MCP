@@ -82,6 +82,9 @@ class GuestManager:
         timeout_sec: float = 60.0,
     ) -> GuestCommandResult:
         """Execute arbitrary command in guest using optimal backend."""
+        from vmware_mcp.security.permissions import OperationType, PermissionController
+        PermissionController.check_permission("guest_exec", OperationType.MUTATE)
+
         auth = cls._resolve_auth(vmx_path, profile_name, username, password)
         os_type = cls._detect_os_type(vmx_path)
         norm_vmx = vmx_path.resolve()
@@ -216,6 +219,11 @@ class GuestManager:
         password: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Copy file from host to guest."""
+        from vmware_mcp.security.permissions import OperationType, PermissionController
+        from vmware_mcp.security.path_guard import PathGuard
+        PermissionController.check_permission("guest_copy_to", OperationType.MUTATE)
+        PathGuard.validate_contained_path(host_path, must_exist=True)
+
         auth = cls._resolve_auth(vmx_path, profile_name, username, password)
         return await VMToolsGuestBackend.copy_to_guest(
             vmx_path=vmx_path,
@@ -236,6 +244,9 @@ class GuestManager:
         password: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Copy file from guest to host."""
+        from vmware_mcp.security.path_guard import PathGuard
+        PathGuard.validate_contained_path(host_path)
+
         auth = cls._resolve_auth(vmx_path, profile_name, username, password)
         return await VMToolsGuestBackend.copy_from_guest(
             vmx_path=vmx_path,
@@ -332,6 +343,9 @@ class GuestManager:
         password: Optional[str] = None,
     ) -> bool:
         """Kill a running process in the guest."""
+        from vmware_mcp.security.permissions import OperationType, PermissionController
+        PermissionController.check_permission("guest_kill_process", OperationType.MUTATE)
+
         auth = cls._resolve_auth(vmx_path, profile_name, username, password)
         return await VMToolsGuestBackend.kill_process(
             vmx_path=vmx_path,

@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "name": "vmware-workstation-claude-code-config",
+  "description": "Claude Code CLI / Desktop configuration for Universal VMware Workstation MCP Server",
+  "mcpServers": {
+    "vmware": {
+      "command": "python",
+      "args": [
+        "-m",
+        "vmware_mcp"
+      ],
+      "env": {
+        "PYTHONUNBUFFERED": "1",
+        "VMWARE_MCP_LOG_LEVEL": "INFO",
+        "VMWARE_MCP_READ_ONLY_MODE": "false",
+        "VMWARE_MCP_REQUIRE_CONFIRMATION": "true"
+      }
+    }
+  }
+}

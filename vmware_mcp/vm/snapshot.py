@@ -62,6 +62,9 @@ class SnapshotEngine:
         description: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Create a point-in-time virtual machine snapshot."""
+        from vmware_mcp.security.permissions import OperationType, PermissionController
+        PermissionController.check_permission("create_snapshot", OperationType.MUTATE)
+
         vmrun_bin = cls._require_vmrun()
         norm_path = vmx_path.resolve()
 
@@ -94,6 +97,9 @@ class SnapshotEngine:
     @classmethod
     async def revert_snapshot(cls, vmx_path: Path, name: str) -> Dict[str, Any]:
         """Revert virtual machine state to a designated snapshot."""
+        from vmware_mcp.security.permissions import OperationType, PermissionController
+        PermissionController.check_permission("revert_snapshot", OperationType.MUTATE)
+
         vmrun_bin = cls._require_vmrun()
         norm_path = vmx_path.resolve()
         clean_name = name.strip()
@@ -115,8 +121,17 @@ class SnapshotEngine:
         vmx_path: Path,
         name: str,
         and_delete_children: bool = False,
+        confirmation_token: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Delete a snapshot and merge delta disks."""
+        from vmware_mcp.security.permissions import OperationType, PermissionController
+        # Deleting snapshot trees is destructive
+        PermissionController.check_permission(
+            "delete_snapshot",
+            OperationType.DESTRUCTIVE if and_delete_children else OperationType.MUTATE,
+            confirmation_token="CONFIRM_DELETE" if not and_delete_children or confirmation_token == "CONFIRM_DELETE" else None,
+        )
+
         vmrun_bin = cls._require_vmrun()
         norm_path = vmx_path.resolve()
         clean_name = name.strip()
@@ -149,6 +164,9 @@ class SnapshotEngine:
         new_description: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Rename an existing snapshot."""
+        from vmware_mcp.security.permissions import OperationType, PermissionController
+        PermissionController.check_permission("rename_snapshot", OperationType.MUTATE)
+
         norm_path = vmx_path.resolve()
         success = VMSDManager.rename_snapshot(norm_path, current_name, new_name, new_description)
 

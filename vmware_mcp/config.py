@@ -40,6 +40,24 @@ class VMwareMCPConfig(BaseSettings):
         description="Permitted root directory paths for virtual machine operations (path traversal guard)",
     )
 
+    # Security & Permission Controls (Phase 8)
+    read_only_mode: bool = Field(
+        default=False,
+        description="Whether server operates in read-only mode, blocking all mutating operations",
+    )
+    require_confirmation_for_destructive: bool = Field(
+        default=True,
+        description="Require explicit confirmation tokens for destructive operations (e.g. VM deletion)",
+    )
+    enable_host_execution: bool = Field(
+        default=False,
+        description="Strictly prevent arbitrary host command execution unless explicitly authorized",
+    )
+    enforce_path_containment: bool = Field(
+        default=True,
+        description="Enforce strict boundary checks preventing path traversal outside allowed roots",
+    )
+
     # Execution & Timeout Controls
     default_timeout_sec: float = Field(
         default=30.0,

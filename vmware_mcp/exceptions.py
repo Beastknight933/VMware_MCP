@@ -135,6 +135,56 @@ class VMwareSecurityError(VMwareMCPError):
         )
 
 
+class VMwareReadOnlyError(VMwareSecurityError):
+    """Raised when a mutating or destructive operation is attempted in read-only mode."""
+
+    def __init__(
+        self,
+        operation: str,
+        remediation: Optional[str] = None,
+    ):
+        super().__init__(
+            message=f"Operation '{operation}' rejected: VMware MCP server is operating in READ-ONLY mode.",
+            code="ERR_READ_ONLY_MODE",
+            details={"operation": operation, "mode": "read_only"},
+            remediation=remediation or "Disable read-only mode by unsetting VMWARE_MCP_READ_ONLY_MODE or setting config.read_only_mode = False.",
+        )
+
+
+class VMwarePathTraversalError(VMwareSecurityError):
+    """Raised when an operation attempts to access files outside authorized boundary roots."""
+
+    def __init__(
+        self,
+        attempted_path: str,
+        allowed_roots: Optional[list] = None,
+        remediation: Optional[str] = None,
+    ):
+        super().__init__(
+            message=f"Path traversal detected: Path '{attempted_path}' is outside designated allowed boundary roots.",
+            code="ERR_PATH_TRAVERSAL",
+            details={"attempted_path": attempted_path, "allowed_roots": allowed_roots or []},
+            remediation=remediation or "Ensure target paths reside strictly within authorized virtual machine directories.",
+        )
+
+
+class VMwareConfirmationRequiredError(VMwareSecurityError):
+    """Raised when a destructive operation is invoked without required confirmation token."""
+
+    def __init__(
+        self,
+        operation: str,
+        expected_token: str,
+        remediation: Optional[str] = None,
+    ):
+        super().__init__(
+            message=f"Destructive operation '{operation}' rejected: Explicit confirmation token required.",
+            code="ERR_CONFIRMATION_REQUIRED",
+            details={"operation": operation, "required_token": expected_token},
+            remediation=remediation or f"Provide explicit confirmation parameter (e.g. confirmation_token='{expected_token}').",
+        )
+
+
 class VMwareServiceError(VMwareMCPError):
     """Raised when an essential Windows service for VMware is stopped or unresponsive."""
 
