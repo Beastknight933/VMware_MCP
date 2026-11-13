@@ -3,8 +3,8 @@
 [![Architecture](https://img.shields.io/badge/Architecture-Modular%20Multi--Engine-blue.svg)](ARCHITECTURE.md)
 [![Compatibility](https://img.shields.io/badge/Target-VMware%20Workstation%2025H2-green.svg)](COMPATIBILITY.md)
 [![Protocol](https://img.shields.io/badge/Protocol-Model%20Context%20Protocol%20(MCP)-orange.svg)](API_REFERENCE.md)
-[![Tests](https://img.shields.io/badge/Tests-82%20Passing-brightgreen.svg)](tests/)
-[![Tools](https://img.shields.io/badge/Tools-88%20Exposed-purple.svg)](API_REFERENCE.md)
+[![Tests](https://img.shields.io/badge/Tests-93%20Passing-brightgreen.svg)](tests/)
+[![Tools](https://img.shields.io/badge/Tools-102%20Exposed-purple.svg)](API_REFERENCE.md)
 [![License](https://img.shields.io/badge/License-Apache%202.0-lightgrey.svg)](LICENSE)
 
 A comprehensive, client-independent, production-grade Model Context Protocol (MCP) server providing deep hypervisor control, automated provisioning, virtual hardware configuration, guest OS operations, and diagnostics for **VMware Workstation Pro 25H2** on Windows hosts.
@@ -28,7 +28,7 @@ python -m pip install -r requirements.txt
 # Run server over standard stdio
 python -m vmware_mcp
 
-# Or run automated test suite (82 tests passing)
+# Or run automated test suite (93 tests passing)
 python -m pytest -v
 ```
 
@@ -36,7 +36,7 @@ Full setup instructions for Windows, environment variables, and client configs (
 
 ---
 
-## 🛠️ Implemented Subsystems (88 Tools)
+## 🛠️ Implemented Subsystems (102 Tools)
 
 ### 1. Foundational Discovery & Diagnostics (Phase 1 - 7 Tools)
 - `vmware_health`: Full health inspection of installation, essential services, binaries, and WHP coexistence.
@@ -71,6 +71,14 @@ Full setup instructions for Windows, environment variables, and client configs (
 - **Filesystem & Transfers**: `guest_copy_to`, `guest_copy_from`, `guest_read_file`, `guest_write_file`, `guest_list_directory`, `guest_create_directory`, `guest_delete_file`, `guest_delete_directory`.
 - **System Administration**: `guest_get_os_info`, `guest_get_ip_address`, `guest_get_disk_usage`, `guest_list_users`, `guest_list_services`.
 - **VMware Tools Management**: `guest_tools_status`, `guest_tools_install`.
+
+### 5. GUI, Display & Input Automation (Phase 5 - 14 Tools)
+- **Screen Capture & Multimodal Vision**: `gui_capture_screenshot` (headless MKS framebuffer capture emitting direct base64 PNG content blocks for agent vision; works at BIOS/UEFI, GRUB, and OS installer).
+- **Display Inspection**: `gui_get_display_state` (inspects resolution, window handles, VNC status, and available capture backends).
+- **Virtual Keyboard Automation**: `gui_send_key` (USB HID scancodes), `gui_send_key_combination` (modifiers `ctrl`, `shift`, `alt`, `gui`), `gui_type_text` (automated character sequence injection).
+- **Mouse Control**: `gui_move_mouse`, `gui_click` (left/right/middle), `gui_double_click`, `gui_scroll` (targets Win32 `MKSEmbedded` viewport with client coordinate validation).
+- **Resolution & Window Management**: `gui_set_resolution` (dynamic hypervisor resolution adjustment via `vmcli`), `gui_set_window_mode` (fullscreen/windowed toggling).
+- **Clipboard & Remote RFB**: `gui_get_clipboard`, `gui_set_clipboard` (host-guest clipboard synchronization), `gui_configure_vnc` (native headless RFB server configuration in VMX).
 
 ---
 

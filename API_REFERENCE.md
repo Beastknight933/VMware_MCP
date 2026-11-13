@@ -1,10 +1,10 @@
 # UNIVERSAL VMWARE WORKSTATION MCP: COMPLETE API REFERENCE
 
-This document provides the formal Model Context Protocol (MCP) tool specifications for the **Universal VMware Workstation MCP Server** across Phases 1, 2, 3, and 4. All tools accept structured JSON arguments and return verified JSON payloads.
+This document provides the formal Model Context Protocol (MCP) tool specifications for the **Universal VMware Workstation MCP Server** across Phases 1, 2, 3, 4, and 5. All tools accept structured JSON arguments and return verified JSON payloads.
 
 ---
 
-## 1. Summary of Exposed Tools (88 Tools Total)
+## 1. Summary of Exposed Tools (102 Tools Total)
 
 ### Foundational Discovery & Diagnostics (Phase 1 - 7 Tools)
 1. `vmware_detect_installation`: Detects installation paths, product codes, registry keys, and available binary executables.
@@ -111,6 +111,22 @@ This document provides the formal Model Context Protocol (MCP) tool specificatio
 86. `guest_delete_directory`: Deletes a directory inside the guest filesystem.
 87. `guest_tools_status`: Inspects VMware Tools execution status (`running`, `installed`, `uninstalled`).
 88. `guest_tools_install`: Mounts the VMware Tools installation ISO image in the guest virtual optical drive.
+
+### GUI, Display & Input Automation (Phase 5 - 14 Tools)
+89. `gui_capture_screenshot`: Captures the current virtual machine display frame buffer as a PNG image with multimodal base64 content for agent vision.
+90. `gui_get_display_state`: Inspects current display parameters, open VMware Workstation GUI window handles, VNC configuration, and capture backends.
+91. `gui_send_key`: Sends an individual keyboard key press to the virtual machine (works at BIOS/UEFI, GRUB, and OS boot).
+92. `gui_send_key_combination`: Sends a key combination (e.g. `['ctrl', 'alt', 'del']`, `['alt', 'f4']`) to the VM.
+93. `gui_type_text`: Types a sequence of characters or text directly into the virtual machine display.
+94. `gui_move_mouse`: Moves the mouse pointer to `(x, y)` coordinates within the VMware Workstation VM viewport.
+95. `gui_click`: Clicks the mouse (`left`, `right`, or `middle`) at specified `(x, y)` coordinates within the VM viewport.
+96. `gui_double_click`: Double-clicks the left mouse button at `(x, y)` coordinates within the VM viewport.
+97. `gui_scroll`: Scrolls the mouse wheel at `(x, y)` coordinates (positive delta = up, negative = down).
+98. `gui_set_resolution`: Sets the virtual display resolution for the virtual machine (e.g. 1920x1080, 1280x720).
+99. `gui_set_window_mode`: Toggles VMware Workstation between `fullscreen` and `windowed` display modes.
+100. `gui_get_clipboard`: Reads current text content from the clipboard (synchronized with the guest VM via VMware Tools).
+101. `gui_set_clipboard`: Places text onto the clipboard for pasting into the virtual machine.
+102. `gui_configure_vnc`: Enables or configures VMware Workstation's native headless VNC server in the VMX for direct RFB protocol access.
 
 ---
 
@@ -222,3 +238,63 @@ Bidirectional host-to-guest file transfer.
   - `identifier` (string, required): VM identifier.
   - `host_path` (string, required): Path on host filesystem.
   - `guest_path` (string, required): Path on guest filesystem.
+
+---
+
+## 4. GUI & Display Automation Architecture (Phase 5)
+
+### A. Headless MKS vs. GUI Console Window Requirements
+
+| Operation | Tool | Headless Mode (No Desktop Window) | GUI Window Required (`vmware.exe`) | Notes |
+| :--- | :--- | :---: | :---: | :--- |
+| **Framebuffer Capture** | `gui_capture_screenshot` | ✅ Yes | ❌ No | Uses `vmcli MKS captureScreenshot`; functions at BIOS/UEFI, GRUB, OS installer, and login screens. |
+| **Display State** | `gui_get_display_state` | ✅ Yes | ❌ No | Queries running state, VNC port, and detects open window handles if present. |
+| **Virtual Keyboard** | `gui_send_key` | ✅ Yes | ❌ No | Injects USB HID scancodes via hypervisor virtual keyboard controller (`vmcli MKS sendKeyEvent`). |
+| **Key Combination** | `gui_send_key_combination` | ✅ Yes | ❌ No | Computes modifier bitmasks (`ctrl`, `shift`, `alt`, `gui`) and dispatches via MKS. |
+| **Text Keystrokes** | `gui_type_text` | ✅ Yes | ❌ No | Uses `vmcli MKS sendKeySequence`; falls back to `vmrun typeKeystrokesInGuest`. |
+| **Guest Resolution** | `gui_set_resolution` | ✅ Yes | ❌ No | Direct hypervisor resolution control via `vmcli MKS SetGuestResolution <w> <h>`. |
+| **VNC RFB Setup** | `gui_configure_vnc` | ✅ Yes | ❌ No | Configures atomic `RemoteDisplay.vnc.*` parameters in VMX for headless RFB clients. |
+| **Mouse Motion** | `gui_move_mouse` | ❌ No | ✅ Yes | Directs Win32 `WM_MOUSEMOVE` to the embedded `MKSEmbedded` viewport HWND. |
+| **Mouse Clicking** | `gui_click`, `gui_double_click` | ❌ No | ✅ Yes | Dispatches `WM_LBUTTONDOWN`/`WM_LBUTTONUP` with client coordinate validation. |
+| **Mouse Wheel** | `gui_scroll` | ❌ No | ✅ Yes | Dispatches `WM_MOUSEWHEEL` with delta stepping. |
+| **Window Display Mode** | `gui_set_window_mode` | ❌ No | ✅ Yes | Toggles `fullscreen` vs `windowed` using `Ctrl+Alt+Enter` key events. |
+| **Clipboard Sync** | `gui_get_clipboard`, `gui_set_clipboard` | ✅ Yes | ❌ No | Interfaces Win32 clipboard API, synchronized into guest via VMware Tools. |
+
+### B. Multimodal Image Output for Agent Vision
+
+Tools returning screenshots emit standard Model Context Protocol multimodal content blocks in addition to local file paths:
+
+```json
+{
+  "vmx_path": "C:\\Virtual Machines\\Ubuntu\\Ubuntu.vmx",
+  "display_name": "Ubuntu",
+  "backend_used": "mks",
+  "screenshot_path": "C:\\Virtual Machines\\Ubuntu\\screenshots\\Ubuntu_20261113_214500.png",
+  "width": 1920,
+  "height": 1080,
+  "file_size_bytes": 1048576,
+  "timestamp": "2026-11-13T21:45:00Z",
+  "content": [
+    {
+      "type": "text",
+      "text": "Captured screenshot for VM 'Ubuntu' (1920x1080, MKS backend, 1048576 bytes)."
+    },
+    {
+      "type": "image",
+      "data": "iVBORw0KGgoAAAANSUhEUgA...",
+      "mimeType": "image/png"
+    }
+  ]
+}
+```
+
+This allows multimodal AI models (e.g. Gemini 2.5 / Claude 3.7 / GPT-4o) to visually inspect OS boot screens, BIOS setup, desktop icons, installer dialogs, and terminal outputs directly without secondary file read operations.
+
+### C. HID Keyboard Scancode Mapping
+
+`gui_send_key` and `gui_send_key_combination` accept standard key names translated to USB HID Usage Tables:
+- Function Keys: `f1` (`0x3A`) through `f12` (`0x45`)
+- Navigation: `enter` (`0x28`), `esc` (`0x29`), `tab` (`0x2B`), `space` (`0x2C`), `backspace` (`0x2A`), `delete` (`0x4C`)
+- Cursor Keys: `up` (`0x52`), `down` (`0x51`), `left` (`0x50`), `right` (`0x4F`)
+- Modifiers Bitmask: `ctrl` (`0x01`), `shift` (`0x02`), `alt` (`0x04`), `gui`/`win` (`0x08`)
+
