@@ -4,8 +4,11 @@ Process and Service Subsystem Bridge Handler: Supervises host processes and serv
 
 import csv
 import io
+from pathlib import Path
+import re
 import shutil
 import subprocess
+import time
 from typing import Any, Dict, List, Optional
 
 from vmware_mcp.discovery.services import ServiceDetector
@@ -64,10 +67,50 @@ class ProcessBridgeHandler:
             logger.error(f"Failed to enumerate host processes: {e}")
             raise VMwareMCPError(f"Process enumeration failed: {e}")
 
+    async def inspect_vm_process(self, vmx_path: str) -> Optional[Dict[str, Any]]:
+        """
+        Locate the specific vmware-vmx.exe process hosting the given VMX file.
+        Extracts command line and process metrics.
+        """
+        norm_vmx = str(Path(vmx_path).resolve()).lower()
+        powershell_path = shutil.which("powershell.exe") or "powershell.exe"
+        try:
+            ps_cmd = (
+                "Get-CimInstance Win32_Process -Filter \"Name = 'vmware-vmx.exe'\" | "
+                "Select-Object ProcessId, CommandLine, WorkingSetSize | ConvertTo-Json -Compress"
+            )
+            res = subprocess.run(
+                [powershell_path, "-NoProfile", "-Command", ps_cmd],
+                capture_output=True,
+                text=True,
+                timeout=10.0,
+                check=False,
+            )
+            if not res.stdout.strip():
+                return None
+
+            import json
+            data = json.loads(res.stdout.strip())
+            items = data if isinstance(data, list) else [data]
+
+            for item in items:
+                cmd_line = str(item.get("CommandLine", "")).lower()
+                if norm_vmx in cmd_line:
+                    return {
+                        "image_name": "vmware-vmx.exe",
+                        "pid": item.get("ProcessId"),
+                        "command_line": item.get("CommandLine"),
+                        "working_set_bytes": item.get("WorkingSetSize"),
+                        "vmx_path": vmx_path,
+                    }
+            return None
+        except Exception as e:
+            logger.debug(f"Could not inspect Win32_Process for {vmx_path}: {e}")
+            return None
+
     async def get_service_status(self, service_name: Optional[str] = None) -> List[Dict[str, Any]]:
         """Query status of specific or all VMware Windows services."""
         if service_name:
-            # Check known services
             disp = service_name
             for s_name, d_name, _ in ServiceDetector.KNOWN_SERVICES:
                 if s_name.lower() == service_name.lower():
@@ -78,8 +121,7 @@ class ProcessBridgeHandler:
         return [s.to_dict() for s in ServiceDetector.list_vmware_services()]
 
     async def control_service(self, service_name: str, action: str) -> Dict[str, Any]:
-        """Start or stop a recognized VMware Windows service."""
-        # Validate that service is in whitelist
+        """Start, stop, or restart a recognized VMware Windows service."""
         valid_names = {s[0].lower() for s in ServiceDetector.KNOWN_SERVICES}
         if service_name.lower() not in valid_names:
             raise VMwareSecurityError(
@@ -89,8 +131,21 @@ class ProcessBridgeHandler:
 
         sc_path = shutil.which("sc.exe") or "sc.exe"
         act = action.lower()
-        if act not in ("start", "stop"):
-            raise VMwareMCPError(f"Invalid service action '{action}'. Must be 'start' or 'stop'.")
+        if act not in ("start", "stop", "restart"):
+            raise VMwareMCPError(f"Invalid service action '{action}'. Must be 'start', 'stop', or 'restart'.")
+
+        if act == "restart":
+            # Stop then start
+            subprocess.run([sc_path, "stop", service_name], capture_output=True, timeout=10.0, check=False)
+            time.sleep(1.0)
+            res = subprocess.run([sc_path, "start", service_name], capture_output=True, text=True, timeout=15.0, check=False)
+            return {
+                "success": res.returncode == 0,
+                "service_name": service_name,
+                "action": "restart",
+                "exit_code": res.returncode,
+                "output": res.stdout.strip() or res.stderr.strip(),
+            }
 
         try:
             res = subprocess.run(

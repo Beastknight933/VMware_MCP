@@ -1,5 +1,5 @@
 """
-Host Bridge Client Abstraction: In-process LocalHostBridge and RemoteHostBridgeClient.
+Host Bridge Client Abstraction: In-process LocalHostBridge, NamedPipeBridgeClient, and RemoteHostBridgeClient.
 Provides unified dispatch across Native Windows and Docker container deployments.
 """
 
@@ -8,19 +8,22 @@ import asyncio
 import json
 import urllib.error
 import urllib.request
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Union
 
 from vmware_mcp.bridge.auth import sign_request_payload
-from vmware_mcp.bridge.session import get_current_session_id
 from vmware_mcp.bridge.handlers.gui_handler import GUIBridgeHandler
+from vmware_mcp.bridge.handlers.network_handler import NetworkBridgeHandler
 from vmware_mcp.bridge.handlers.process_handler import ProcessBridgeHandler
 from vmware_mcp.bridge.handlers.system_handler import SystemBridgeHandler
 from vmware_mcp.bridge.handlers.vmware_handler import VMwareBridgeHandler
+from vmware_mcp.bridge.pipe import NamedPipeBridgeClient, HAS_WIN32_PIPE
 from vmware_mcp.bridge.protocol import (
     ERR_SESSION_ZERO,
+    ERR_TIMEOUT,
     ERR_UNAUTHORIZED,
     ERR_UNSUPPORTED_CAPABILITY,
 )
+from vmware_mcp.bridge.session import get_current_session_id
 from vmware_mcp.config import VMwareMCPConfig, get_config
 from vmware_mcp.exceptions import (
     VMwareBridgeAuthenticationError,
@@ -28,6 +31,7 @@ from vmware_mcp.exceptions import (
     VMwareMCPError,
     VMwareSecurityError,
     VMwareSessionZeroError,
+    VMwareTimeoutError,
     VMwareUnsupportedCapabilityError,
 )
 from vmware_mcp.logging import logger
@@ -51,43 +55,64 @@ class HostBridgeClient(ABC):
         """Invoke a remote procedure on the bridge."""
         pass
 
-    # High-level convenience methods
+    # High-level convenience methods: GUI & Windowing
+    async def list_windows(self) -> List[Dict[str, Any]]:
+        return await self.call_method("gui.list_windows", {})
+
+    async def resolve_vm_surface(self, identifier: str) -> Optional[Dict[str, Any]]:
+        return await self.call_method("gui.resolve_vm_surface", {"identifier": identifier})
+
+    async def find_window(self, vmx_path: str, title_fragment: Optional[str] = None) -> Optional[Dict[str, Any]]:
+        return await self.call_method("gui.find_window", {"vmx_path": vmx_path, "title_fragment": title_fragment})
+
+    async def focus_window(self, hwnd: int) -> bool:
+        return await self.call_method("gui.focus_window", {"hwnd": hwnd})
+
+    async def focus_vm(self, identifier: str) -> Dict[str, Any]:
+        return await self.call_method("gui.focus_vm", {"identifier": identifier})
+
+    async def set_window_state(self, hwnd: int, state: str) -> Dict[str, Any]:
+        return await self.call_method("gui.set_window_state", {"hwnd": hwnd, "state": state})
+
     async def capture_screen(
         self,
-        vmx_path: Optional[str] = None,
-        hwnd: Optional[int] = None,
+        vmx_path: str,
         output_path: Optional[str] = None,
+        backend: str = "auto",
         prefer_mks: bool = True,
+        include_base64: bool = True,
     ) -> Dict[str, Any]:
         return await self.call_method(
             "gui.capture_screen",
             {
                 "vmx_path": vmx_path,
-                "hwnd": hwnd,
                 "output_path": output_path,
+                "backend": backend,
                 "prefer_mks": prefer_mks,
+                "include_base64": include_base64,
             },
         )
 
     async def send_keys(
         self,
+        vmx_path: str,
         text: Optional[str] = None,
         keys: Optional[List[str]] = None,
         hwnd: Optional[int] = None,
-        key_delay_ms: int = 20,
     ) -> Dict[str, Any]:
         return await self.call_method(
             "gui.send_keys",
             {
+                "vmx_path": vmx_path,
                 "text": text,
                 "keys": keys,
                 "hwnd": hwnd,
-                "key_delay_ms": key_delay_ms,
             },
         )
 
     async def send_mouse(
         self,
+        vmx_path: str,
         action: str,
         x: Optional[int] = None,
         y: Optional[int] = None,
@@ -98,6 +123,7 @@ class HostBridgeClient(ABC):
         return await self.call_method(
             "gui.send_mouse",
             {
+                "vmx_path": vmx_path,
                 "action": action,
                 "x": x,
                 "y": y,
@@ -107,27 +133,70 @@ class HostBridgeClient(ABC):
             },
         )
 
-    async def find_window(self, vmx_path: str, title_fragment: Optional[str] = None) -> Optional[Dict[str, Any]]:
-        return await self.call_method("gui.find_window", {"vmx_path": vmx_path, "title_fragment": title_fragment})
-
-    async def list_windows(self) -> List[Dict[str, Any]]:
-        return await self.call_method("gui.list_windows", {})
-
     async def clipboard_read(self) -> Dict[str, Any]:
         return await self.call_method("gui.clipboard_read", {})
 
     async def clipboard_write(self, text: str) -> Dict[str, Any]:
         return await self.call_method("gui.clipboard_write", {"text": text})
 
+    async def clipboard_clear(self) -> Dict[str, Any]:
+        return await self.call_method("gui.clipboard_clear", {})
+
+    async def get_display_state(self, vmx_path: str) -> Dict[str, Any]:
+        return await self.call_method("gui.get_display_state", {"vmx_path": vmx_path})
+
+    # High-level convenience methods: Processes & Services
     async def list_hypervisor_processes(self) -> List[Dict[str, Any]]:
         return await self.call_method("process.list_hypervisor", {})
+
+    async def inspect_vm_process(self, vmx_path: str) -> Optional[Dict[str, Any]]:
+        return await self.call_method("process.inspect_vm_process", {"vmx_path": vmx_path})
 
     async def get_service_status(self, service_name: Optional[str] = None) -> List[Dict[str, Any]]:
         return await self.call_method("process.service_status", {"service_name": service_name})
 
+    async def control_service(self, service_name: str, action: str) -> Dict[str, Any]:
+        return await self.call_method("process.control_service", {"service_name": service_name, "action": action})
+
+    # High-level convenience methods: System & Filesystem
+    async def get_host_info(self) -> Dict[str, Any]:
+        return await self.call_method("system.host_info", {})
+
     async def read_dhcp_leases(self) -> List[Dict[str, Any]]:
         return await self.call_method("system.read_dhcp_leases", {})
 
+    async def file_exists(self, file_path: str) -> bool:
+        return await self.call_method("system.file_exists", {"file_path": file_path})
+
+    async def file_stat(self, file_path: str) -> Dict[str, Any]:
+        return await self.call_method("system.file_stat", {"file_path": file_path})
+
+    async def file_list(self, dir_path: str) -> List[Dict[str, Any]]:
+        return await self.call_method("system.file_list", {"dir_path": dir_path})
+
+    async def file_read(self, file_path: str, max_bytes: int = 10 * 1024 * 1024) -> Dict[str, Any]:
+        return await self.call_method("system.file_read", {"file_path": file_path, "max_bytes": max_bytes})
+
+    async def file_write(self, file_path: str, content: str, overwrite: bool = True) -> Dict[str, Any]:
+        return await self.call_method(
+            "system.file_write",
+            {"file_path": file_path, "content": content, "overwrite": overwrite},
+        )
+
+    async def file_delete(self, file_path: str) -> Dict[str, Any]:
+        return await self.call_method("system.file_delete", {"file_path": file_path})
+
+    # High-level convenience methods: Network Subsystem
+    async def list_vmnet_adapters(self) -> List[Dict[str, Any]]:
+        return await self.call_method("network.list_adapters", {})
+
+    async def get_nat_config(self) -> Dict[str, Any]:
+        return await self.call_method("network.get_nat_config", {})
+
+    async def test_connectivity(self, target_ip: str, count: int = 2) -> Dict[str, Any]:
+        return await self.call_method("network.test_connectivity", {"target_ip": target_ip, "count": count})
+
+    # High-level convenience methods: VMware CLI Subsystem
     async def execute_vmware(
         self,
         binary_path: str,
@@ -138,6 +207,9 @@ class HostBridgeClient(ABC):
             "vmware.execute",
             {"binary_path": binary_path, "args": args, "timeout_sec": timeout_sec},
         )
+
+    async def cancel(self, request_id: Union[str, int]) -> Dict[str, Any]:
+        return await self.call_method("bridge.cancel", {"request_id": request_id})
 
 
 class LocalHostBridge(HostBridgeClient):
@@ -150,10 +222,12 @@ class LocalHostBridge(HostBridgeClient):
         self.config = config or get_config()
         self.session_id = get_current_session_id()
         self.is_interactive = self.session_id > 0
+        self.start_time = asyncio.get_event_loop().time() if asyncio.get_event_loop().is_running() else 0.0
 
         self.gui_handler = GUIBridgeHandler()
         self.process_handler = ProcessBridgeHandler()
         self.system_handler = SystemBridgeHandler()
+        self.network_handler = NetworkBridgeHandler()
         self.vmware_handler = VMwareBridgeHandler()
 
     async def ping(self) -> Dict[str, Any]:
@@ -163,6 +237,7 @@ class LocalHostBridge(HostBridgeClient):
             "session_id": self.session_id,
             "is_interactive": self.is_interactive,
             "server_version": self.config.server_version,
+            "transport": "in_process",
         }
 
     async def get_capabilities(self) -> Dict[str, Any]:
@@ -176,6 +251,7 @@ class LocalHostBridge(HostBridgeClient):
                 "gui": self.is_interactive,
                 "process": True,
                 "system": True,
+                "network": True,
                 "vmware": True,
             },
         }
@@ -183,16 +259,24 @@ class LocalHostBridge(HostBridgeClient):
     async def call_method(self, method: str, params: Optional[Dict[str, Any]] = None) -> Any:
         p = params or {}
         # Direct in-process dispatch
-        if method == "bridge.ping":
+        if method in ("bridge.ping", "bridge.health"):
             return await self.ping()
         elif method == "bridge.capabilities":
             return await self.get_capabilities()
+        elif method == "bridge.cancel":
+            return {"cancelled": False, "reason": "In-process execution does not require remote task cancellation."}
         elif method == "gui.list_windows":
             return await self.gui_handler.list_windows(**p)
+        elif method == "gui.resolve_vm_surface":
+            return await self.gui_handler.resolve_vm_surface(**p)
         elif method == "gui.find_window":
             return await self.gui_handler.find_window_for_vm(**p)
         elif method == "gui.focus_window":
             return await self.gui_handler.focus_window(**p)
+        elif method == "gui.focus_vm":
+            return await self.gui_handler.focus_vm(**p)
+        elif method == "gui.set_window_state":
+            return await self.gui_handler.set_window_state(**p)
         elif method == "gui.capture_screen":
             return await self.gui_handler.capture_screen(**p)
         elif method == "gui.send_keys":
@@ -203,10 +287,14 @@ class LocalHostBridge(HostBridgeClient):
             return await self.gui_handler.clipboard_read()
         elif method == "gui.clipboard_write":
             return await self.gui_handler.clipboard_write(**p)
+        elif method == "gui.clipboard_clear":
+            return await self.gui_handler.clipboard_clear()
         elif method == "gui.get_display_state":
             return await self.gui_handler.get_display_state(**p)
         elif method == "process.list_hypervisor":
             return await self.process_handler.list_hypervisor_processes()
+        elif method == "process.inspect_vm_process":
+            return await self.process_handler.inspect_vm_process(**p)
         elif method == "process.service_status":
             return await self.process_handler.get_service_status(**p)
         elif method == "process.control_service":
@@ -217,10 +305,24 @@ class LocalHostBridge(HostBridgeClient):
             return await self.system_handler.read_dhcp_leases()
         elif method == "system.file_exists":
             return await self.system_handler.file_exists(**p)
+        elif method == "system.file_stat":
+            return await self.system_handler.file_stat(**p)
+        elif method == "system.file_list":
+            return await self.system_handler.file_list(**p)
         elif method == "system.file_read":
             return await self.system_handler.file_read(**p)
         elif method == "system.file_write":
             return await self.system_handler.file_write(**p)
+        elif method == "system.file_delete":
+            return await self.system_handler.file_delete(**p)
+        elif method == "network.list_adapters":
+            return await self.network_handler.list_vmnet_adapters()
+        elif method == "network.read_dhcp_leases":
+            return await self.network_handler.read_dhcp_leases()
+        elif method == "network.get_nat_config":
+            return await self.network_handler.get_nat_config()
+        elif method == "network.test_connectivity":
+            return await self.network_handler.test_connectivity(**p)
         elif method == "vmware.execute":
             return await self.vmware_handler.execute_tool(**p)
         else:
@@ -334,6 +436,8 @@ class RemoteHostBridgeClient(HostBridgeClient):
                 )
             elif err_code == ERR_UNAUTHORIZED:
                 raise VMwareBridgeAuthenticationError(message=err_msg, details=err_data)
+            elif err_code == ERR_TIMEOUT:
+                raise VMwareTimeoutError(command=method, timeout_sec=self.timeout_sec)
             elif err_code in (-32600, -32601, -32602):
                 raise VMwareMCPError(f"RPC Error [{err_code}]: {err_msg}", details=err_data)
             else:

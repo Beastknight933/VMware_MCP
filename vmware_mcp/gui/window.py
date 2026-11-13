@@ -18,7 +18,7 @@ except ImportError:
     HAS_WIN32_WINDOW = False
 
 from vmware_mcp.exceptions import VMwareMCPError, VMwareUnsupportedCapabilityError
-from vmware_mcp.gui.models import WindowInfo
+from vmware_mcp.gui.models import VMDisplaySurfaceInfo, WindowInfo
 from vmware_mcp.logging import logger
 from vmware_mcp.vmx.parser import VMXParser
 
@@ -27,7 +27,7 @@ class VMWindowController:
     """Discovers, focuses, and manipulates VMware Workstation desktop GUI windows and viewports."""
 
     VMWARE_WINDOW_CLASSES = {"VMUIFrame", "VMPlayerFrame", "VMwareWorkstation"}
-    MKS_VIEWPORT_CLASSES = {"MKSEmbedded", "MKSWindow", "ViewPort"}
+    MKS_VIEWPORT_CLASSES = {"MKSEmbedded", "MKSWindow", "ViewPort", "VMUIView", "VMViewPortFrame"}
 
     @classmethod
     def get_window_info(cls, hwnd: int) -> WindowInfo:
@@ -150,19 +150,114 @@ class VMWindowController:
         return viewport_hwnd or parent_hwnd
 
     @classmethod
-    def bring_to_foreground(cls, hwnd: int) -> bool:
-        """Bring window to foreground and set active input focus."""
+    def resolve_vm_surface(cls, vmx_path: Path, display_name: Optional[str] = None) -> Optional[VMDisplaySurfaceInfo]:
+        """
+        Locate the specific VMware window, identify the guest display surface handle (MKSEmbedded),
+        and compute client and screen geometry.
+        """
+        if not HAS_WIN32_WINDOW:
+            return None
+
+        norm_vmx = vmx_path.resolve()
+        target_name = display_name
+        if not target_name:
+            try:
+                entries = VMXParser.parse_file(norm_vmx)
+                target_name = entries.get("displayName", norm_vmx.stem)
+            except Exception:
+                target_name = norm_vmx.stem
+
+        win = cls.find_vm_window(norm_vmx, target_name)
+        if not win:
+            return None
+
+        main_hwnd = win.hwnd
+        viewport_hwnd = cls.find_mks_viewport(main_hwnd) or main_hwnd
+
         try:
-            # Restore if minimized
+            viewport_class = win32gui.GetClassName(viewport_hwnd)
+        except Exception:
+            viewport_class = "Unknown"
+
+        # Client rect of viewport (dimensions)
+        try:
+            c_rect = win32gui.GetClientRect(viewport_hwnd)
+            width, height = c_rect[2], c_rect[3]
+        except Exception:
+            width, height = 0, 0
+
+        # Screen rect of viewport
+        try:
+            screen_pt = win32gui.ClientToScreen(viewport_hwnd, (0, 0))
+            screen_left, screen_top = screen_pt[0], screen_pt[1]
+            screen_right = screen_left + width
+            screen_bottom = screen_top + height
+        except Exception:
+            screen_left, screen_top, screen_right, screen_bottom = 0, 0, 0, 0
+
+        is_minimized = False
+        try:
+            is_minimized = win32gui.IsIconic(main_hwnd) != 0
+        except Exception:
+            pass
+
+        is_foreground = False
+        try:
+            is_foreground = win32gui.GetForegroundWindow() == main_hwnd
+        except Exception:
+            pass
+
+        return VMDisplaySurfaceInfo(
+            vmx_path=str(norm_vmx),
+            display_name=target_name,
+            main_window_hwnd=main_hwnd,
+            main_window_title=win.title,
+            viewport_hwnd=viewport_hwnd,
+            viewport_class=viewport_class,
+            viewport_rect={"width": width, "height": height},
+            screen_rect={
+                "left": screen_left,
+                "top": screen_top,
+                "right": screen_right,
+                "bottom": screen_bottom,
+            },
+            is_minimized=is_minimized,
+            is_foreground=is_foreground,
+            tab_name=target_name if target_name in win.title else None,
+        )
+
+    @classmethod
+    def bring_to_foreground(cls, hwnd: int, viewport_hwnd: Optional[int] = None) -> bool:
+        """Bring window to foreground and set active input focus using thread attachment."""
+        try:
+            if not HAS_WIN32_WINDOW:
+                return False
+
             if win32gui.IsIconic(hwnd):
                 win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
             else:
                 win32gui.ShowWindow(hwnd, win32con.SW_SHOW)
 
-            # Bypass Windows SetForegroundWindow restrictions using Alt key trick
-            ctypes.windll.user32.keybd_event(win32con.VK_MENU, 0, 0, 0)
-            ctypes.windll.user32.SetForegroundWindow(hwnd)
-            ctypes.windll.user32.keybd_event(win32con.VK_MENU, 0, win32con.KEYEVENTF_KEYUP, 0)
+            # Thread input attachment trick for guaranteed foreground activation
+            current_thread = ctypes.windll.kernel32.GetCurrentThreadId()
+            target_thread, _ = win32process.GetWindowThreadProcessId(hwnd)
+
+            attached = False
+            if current_thread != target_thread and hasattr(ctypes.windll.user32, "AttachThreadInput"):
+                attached = bool(ctypes.windll.user32.AttachThreadInput(current_thread, target_thread, True))
+
+            try:
+                # Bypass Windows SetForegroundWindow restrictions using Alt key trick
+                ctypes.windll.user32.keybd_event(win32con.VK_MENU, 0, 0, 0)
+                ctypes.windll.user32.SetForegroundWindow(hwnd)
+                ctypes.windll.user32.keybd_event(win32con.VK_MENU, 0, win32con.KEYEVENTF_KEYUP, 0)
+
+                target_focus = viewport_hwnd or hwnd
+                win32gui.SetFocus(target_focus)
+            finally:
+                if attached:
+                    ctypes.windll.user32.AttachThreadInput(current_thread, target_thread, False)
+
             return True
         except Exception as e:
             logger.warning(f"Could not bring window {hwnd} to foreground: {e}")

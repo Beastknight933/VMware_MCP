@@ -1,6 +1,7 @@
 """
 CLI Entrypoint for the Windows Host Bridge Daemon.
 Run in the interactive Windows desktop user session (Session 1+).
+Provides development mode, token generation, and multi-transport IPC startup.
 """
 
 import argparse
@@ -8,6 +9,7 @@ import asyncio
 import sys
 
 from vmware_mcp.bridge.auth import generate_bridge_token, load_or_create_bridge_token
+from vmware_mcp.bridge.pipe import DEFAULT_PIPE_NAME, HAS_WIN32_PIPE
 from vmware_mcp.bridge.session import get_current_session_id
 from vmware_mcp.bridge.server import WindowsHostBridgeServer
 from vmware_mcp.config import get_config
@@ -32,6 +34,27 @@ def parse_args():
         help="Port to bind HTTP server (default: 8698)",
     )
     parser.add_argument(
+        "--pipe-name",
+        type=str,
+        default=DEFAULT_PIPE_NAME,
+        help=f"Windows Named Pipe path (default: {DEFAULT_PIPE_NAME})",
+    )
+    parser.add_argument(
+        "--no-pipe",
+        action="store_true",
+        help="Disable Windows Named Pipe listener",
+    )
+    parser.add_argument(
+        "--no-http",
+        action="store_true",
+        help="Disable HTTP listener",
+    )
+    parser.add_argument(
+        "--dev",
+        action="store_true",
+        help="Enable Development Mode (verbose debug logging, enhanced diagnostics)",
+    )
+    parser.add_argument(
         "--token",
         type=str,
         default=None,
@@ -52,23 +75,39 @@ def parse_args():
     return parser.parse_args()
 
 
-async def run_server(host: str, port: int, token: str):
+async def run_server(
+    host: str,
+    port: int,
+    pipe_name: str,
+    enable_pipe: bool,
+    enable_http: bool,
+    token: str,
+    dev_mode: bool = False,
+):
     server = WindowsHostBridgeServer(token=token)
-    await server.start(host=host, port=port)
+    await server.start(
+        host=host,
+        port=port,
+        pipe_name=pipe_name,
+        enable_pipe=enable_pipe,
+        enable_http=enable_http,
+    )
 
-    # Output banner
-    print("=" * 70)
+    # Output informative banner
+    print("=" * 72)
     print(" UNIVERSAL VMWARE WORKSTATION MCP - WINDOWS HOST BRIDGE DAEMON")
-    print("=" * 70)
-    print(f" Status:       ACTIVE")
-    print(f" Listen URL:   http://{host}:{port}")
-    print(f" Session ID:   {server.session_id} ({'Interactive Session 1+' if server.is_interactive else 'WARNING: Session 0 Isolated'})")
+    print("=" * 72)
+    print(f" Status:        ACTIVE {'(DEV MODE)' if dev_mode else ''}")
+    if enable_http:
+        print(f" HTTP Endpoint: http://{host}:{port}")
+    if enable_pipe and HAS_WIN32_PIPE:
+        print(f" Named Pipe:    {pipe_name}")
+    print(f" Session ID:    {server.session_id} ({'Session 1+ Interactive Desktop' if server.is_interactive else 'WARNING: Session 0 Isolated'})")
     print(f" Pairing Token: {token}")
-    print("=" * 70)
-    print("Press Ctrl+C to terminate bridge daemon.")
+    print("=" * 72)
+    print("Listening for authenticated MCP requests. Press Ctrl+C to terminate.")
 
     try:
-        # Keep running
         while True:
             await asyncio.sleep(3600)
     except (asyncio.CancelledError, KeyboardInterrupt):
@@ -79,7 +118,8 @@ async def run_server(host: str, port: int, token: str):
 
 def main():
     args = parse_args()
-    setup_logger(level=args.log_level)
+    log_level = "DEBUG" if args.dev else args.log_level
+    setup_logger(level=log_level)
 
     if args.generate_token:
         new_token = generate_bridge_token()
@@ -98,7 +138,17 @@ def main():
     token = args.token or cfg.bridge_token or load_or_create_bridge_token(cfg.bridge_token_file)
 
     try:
-        asyncio.run(run_server(host=args.host, port=args.port, token=token))
+        asyncio.run(
+            run_server(
+                host=args.host,
+                port=args.port,
+                pipe_name=args.pipe_name,
+                enable_pipe=not args.no_pipe,
+                enable_http=not args.no_http,
+                token=token,
+                dev_mode=args.dev,
+            )
+        )
     except KeyboardInterrupt:
         print("\nWindows Host Bridge daemon terminated by user.")
 

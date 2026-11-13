@@ -26,6 +26,22 @@ class WindowInfo(BaseModel):
     client_rect: Dict[str, int] = Field(description="Window client viewport rectangle (width, height)")
 
 
+class VMDisplaySurfaceInfo(BaseModel):
+    """Detailed geometry and handles for the guest display surface."""
+
+    vmx_path: str = Field(description="Target .vmx file path")
+    display_name: str = Field(description="Resolved display name")
+    main_window_hwnd: int = Field(description="Main application window handle (VMUIFrame)")
+    main_window_title: str = Field(description="Main window title")
+    viewport_hwnd: int = Field(description="Embedded MKS display surface handle (MKSEmbedded/ViewPort)")
+    viewport_class: str = Field(description="Window class of the viewport")
+    viewport_rect: Dict[str, int] = Field(description="Client rectangle of the guest display surface (width, height)")
+    screen_rect: Dict[str, int] = Field(description="Screen coordinate bounds of the guest display surface (left, top, right, bottom)")
+    is_minimized: bool = Field(default=False, description="Whether the main window is minimized")
+    is_foreground: bool = Field(default=False, description="Whether the window currently holds desktop focus")
+    tab_name: Optional[str] = Field(default=None, description="Active or matched tab name if multi-tab window")
+
+
 class DisplayStateInfo(BaseModel):
     """Current display, windowing, and frame buffer state of a virtual machine."""
 

@@ -87,6 +87,72 @@ class ScreenshotEngine:
         return cls._verify_png_file(output_file)
 
     @classmethod
+    async def capture_via_window_surface(cls, vmx_path: Path, output_file: Path) -> Tuple[int, int, int]:
+        """
+        Capture the guest viewport surface directly using Win32 PrintWindow / GDI.
+        Does not require VMware Tools or vmcli.exe.
+        """
+        import ctypes
+        try:
+            import win32gui
+            import win32ui
+            import win32con
+        except ImportError:
+            raise VMwareMCPError("Win32 UI packages not installed for window surface capture.", code="ERR_WIN32_UNAVAILABLE")
+
+        surface = VMWindowController.resolve_vm_surface(vmx_path)
+        if not surface:
+            raise VMwareMCPError(f"Could not locate VMware Workstation window for '{vmx_path.name}'.", code="ERR_WINDOW_NOT_FOUND")
+
+        target_hwnd = surface.viewport_hwnd or surface.main_window_hwnd
+        width = surface.viewport_rect.get("width", 0)
+        height = surface.viewport_rect.get("height", 0)
+
+        if width <= 0 or height <= 0:
+            c_rect = win32gui.GetClientRect(target_hwnd)
+            width, height = c_rect[2], c_rect[3]
+
+        if width <= 0 or height <= 0:
+            raise VMwareMCPError("Target viewport window has zero width or height.", code="ERR_ZERO_DIMENSIONS")
+
+        # Create memory DC and compatible bitmap
+        hwnd_dc = win32gui.GetWindowDC(target_hwnd)
+        mfc_dc = win32ui.CreateDCFromHandle(hwnd_dc)
+        save_dc = mfc_dc.CreateCompatibleDC()
+
+        save_bitmap = win32ui.CreateBitmap()
+        save_bitmap.CreateCompatibleBitmap(mfc_dc, width, height)
+        save_dc.SelectObject(save_bitmap)
+
+        # PrintWindow with PW_RENDERFULLCONTENT (0x02)
+        PW_RENDERFULLCONTENT = 2
+        res = ctypes.windll.user32.PrintWindow(target_hwnd, save_dc.GetSafeHdc(), PW_RENDERFULLCONTENT)
+        if res == 0:
+            ctypes.windll.user32.PrintWindow(target_hwnd, save_dc.GetSafeHdc(), 0)
+
+        bmp_info = save_bitmap.GetInfo()
+        bmp_bits = save_bitmap.GetBitmapBits(True)
+
+        img = Image.frombuffer(
+            "RGB",
+            (bmp_info["bmWidth"], bmp_info["bmHeight"]),
+            bmp_bits,
+            "raw",
+            "BGRX",
+            0,
+            1,
+        )
+
+        win32gui.DeleteObject(save_bitmap.GetHandle())
+        save_dc.DeleteDC()
+        mfc_dc.DeleteDC()
+        win32gui.ReleaseDC(target_hwnd, hwnd_dc)
+
+        output_file.parent.mkdir(parents=True, exist_ok=True)
+        img.save(str(output_file), "PNG")
+        return cls._verify_png_file(output_file)
+
+    @classmethod
     async def capture_via_tools(
         cls,
         vmx_path: Path,
@@ -120,6 +186,72 @@ class ScreenshotEngine:
                 category="EXECUTION",
             )
 
+        return cls._verify_png_file(output_file)
+
+    @classmethod
+    async def capture_via_window_surface(cls, vmx_path: Path, output_file: Path) -> Tuple[int, int, int]:
+        """
+        Capture the guest viewport surface directly using Win32 PrintWindow / GDI.
+        Does not require VMware Tools or vmcli.exe.
+        """
+        import ctypes
+        try:
+            import win32gui
+            import win32ui
+            import win32con
+        except ImportError:
+            raise VMwareMCPError("Win32 UI packages not installed for window surface capture.", code="ERR_WIN32_UNAVAILABLE")
+
+        surface = VMWindowController.resolve_vm_surface(vmx_path)
+        if not surface:
+            raise VMwareMCPError(f"Could not locate VMware Workstation window for '{vmx_path.name}'.", code="ERR_WINDOW_NOT_FOUND")
+
+        target_hwnd = surface.viewport_hwnd or surface.main_window_hwnd
+        width = surface.viewport_rect.get("width", 0)
+        height = surface.viewport_rect.get("height", 0)
+
+        if width <= 0 or height <= 0:
+            c_rect = win32gui.GetClientRect(target_hwnd)
+            width, height = c_rect[2], c_rect[3]
+
+        if width <= 0 or height <= 0:
+            raise VMwareMCPError("Target viewport window has zero width or height.", code="ERR_ZERO_DIMENSIONS")
+
+        # Create memory DC and compatible bitmap
+        hwnd_dc = win32gui.GetWindowDC(target_hwnd)
+        mfc_dc = win32ui.CreateDCFromHandle(hwnd_dc)
+        save_dc = mfc_dc.CreateCompatibleDC()
+
+        save_bitmap = win32ui.CreateBitmap()
+        save_bitmap.CreateCompatibleBitmap(mfc_dc, width, height)
+        save_dc.SelectObject(save_bitmap)
+
+        # PrintWindow with PW_RENDERFULLCONTENT (0x02)
+        PW_RENDERFULLCONTENT = 2
+        res = ctypes.windll.user32.PrintWindow(target_hwnd, save_dc.GetSafeHdc(), PW_RENDERFULLCONTENT)
+        if res == 0:
+            ctypes.windll.user32.PrintWindow(target_hwnd, save_dc.GetSafeHdc(), 0)
+
+        bmp_info = save_bitmap.GetInfo()
+        bmp_bits = save_bitmap.GetBitmapBits(True)
+
+        img = Image.frombuffer(
+            "RGB",
+            (bmp_info["bmWidth"], bmp_info["bmHeight"]),
+            bmp_bits,
+            "raw",
+            "BGRX",
+            0,
+            1,
+        )
+
+        win32gui.DeleteObject(save_bitmap.GetHandle())
+        save_dc.DeleteDC()
+        mfc_dc.DeleteDC()
+        win32gui.ReleaseDC(target_hwnd, hwnd_dc)
+
+        output_file.parent.mkdir(parents=True, exist_ok=True)
+        img.save(str(output_file), "PNG")
         return cls._verify_png_file(output_file)
 
     @classmethod
@@ -176,15 +308,23 @@ class ScreenshotEngine:
         elif chosen_backend == "mks":
             width, height, size = await cls.capture_via_mks(norm_vmx, target_file)
             used_backend = "mks"
+        elif chosen_backend in ("win32", "window", "gdi"):
+            width, height, size = await cls.capture_via_window_surface(norm_vmx, target_file)
+            used_backend = "win32"
         else:
-            # Auto: Prefer MKS (headless, OS agnostic), fallback to Tools
+            # Auto: Prefer MKS (headless, OS agnostic), fallback to Win32 window surface, then Tools
             try:
                 width, height, size = await cls.capture_via_mks(norm_vmx, target_file)
                 used_backend = "mks"
             except Exception as e_mks:
-                logger.warning(f"MKS capture failed ({e_mks}), attempting VMware Tools fallback...")
-                width, height, size = await cls.capture_via_tools(norm_vmx, target_file, username, password)
-                used_backend = "tools"
+                logger.debug(f"MKS capture unavailable ({e_mks}), attempting Win32 window surface fallback...")
+                try:
+                    width, height, size = await cls.capture_via_window_surface(norm_vmx, target_file)
+                    used_backend = "win32"
+                except Exception as e_win32:
+                    logger.debug(f"Win32 window grab unavailable ({e_win32}), attempting VMware Tools fallback...")
+                    width, height, size = await cls.capture_via_tools(norm_vmx, target_file, username, password)
+                    used_backend = "tools"
 
         # Generate Base64
         b64_str: Optional[str] = None

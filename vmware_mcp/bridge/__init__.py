@@ -17,6 +17,12 @@ from vmware_mcp.bridge.auth import (
     verify_request_auth,
 )
 from vmware_mcp.bridge.server import WindowsHostBridgeServer
+from vmware_mcp.bridge.pipe import (
+    NamedPipeServer,
+    NamedPipeBridgeClient,
+    DEFAULT_PIPE_NAME,
+    HAS_WIN32_PIPE,
+)
 from vmware_mcp.bridge.client import (
     HostBridgeClient,
     LocalHostBridge,
@@ -36,6 +42,10 @@ __all__ = [
     "sign_request_payload",
     "verify_request_auth",
     "WindowsHostBridgeServer",
+    "NamedPipeServer",
+    "NamedPipeBridgeClient",
+    "DEFAULT_PIPE_NAME",
+    "HAS_WIN32_PIPE",
     "HostBridgeClient",
     "LocalHostBridge",
     "RemoteHostBridgeClient",
