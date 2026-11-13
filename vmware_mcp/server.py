@@ -8,6 +8,7 @@ from mcp.server.mcpserver import MCPServer
 from vmware_mcp.config import VMwareMCPConfig, get_config
 from vmware_mcp.logging import logger, setup_logger
 from vmware_mcp.tools.discovery_tools import register_discovery_tools
+from vmware_mcp.tools.guest_tools import register_guest_tools
 from vmware_mcp.tools.hw_compute_tools import register_compute_tools
 from vmware_mcp.tools.hw_device_tools import register_device_tools
 from vmware_mcp.tools.hw_network_tools import register_network_tools
@@ -60,5 +61,8 @@ def create_server(config: Optional[VMwareMCPConfig] = None) -> MCPServer:
     # 8. Register Hardware: Display, Audio, USB, Ports, HGFS & Direct VMX (Phase 3)
     register_device_tools(server)
 
-    logger.info("Registered all VMware discovery, lifecycle, management, snapshot, and virtual hardware tools.")
+    # 9. Register Guest OS Operations & In-Guest Automation (Phase 4)
+    register_guest_tools(server)
+
+    logger.info("Registered all VMware hypervisor, virtual hardware, and in-guest automation tools.")
     return server
