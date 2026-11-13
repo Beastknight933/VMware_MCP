@@ -8,6 +8,13 @@ from mcp.server.mcpserver import MCPServer
 from vmware_mcp.config import VMwareMCPConfig, get_config
 from vmware_mcp.logging import logger, setup_logger
 from vmware_mcp.tools.discovery_tools import register_discovery_tools
+from vmware_mcp.tools.hw_compute_tools import register_compute_tools
+from vmware_mcp.tools.hw_device_tools import register_device_tools
+from vmware_mcp.tools.hw_network_tools import register_network_tools
+from vmware_mcp.tools.hw_storage_tools import register_storage_tools
+from vmware_mcp.tools.vm_lifecycle_tools import register_lifecycle_tools
+from vmware_mcp.tools.vm_management_tools import register_management_tools
+from vmware_mcp.tools.vm_snapshot_tools import register_snapshot_tools
 
 
 def create_server(config: Optional[VMwareMCPConfig] = None) -> MCPServer:
@@ -29,8 +36,29 @@ def create_server(config: Optional[VMwareMCPConfig] = None) -> MCPServer:
         ),
     )
 
-    # Register modular tools
+    # 1. Register Foundational Discovery & Diagnostics (Phase 1)
     register_discovery_tools(server)
 
-    logger.info("Registered foundational discovery, health, and diagnostic tools.")
+    # 2. Register VM Management & Provisioning (Phase 2)
+    register_management_tools(server)
+
+    # 3. Register VM Lifecycle & Power Controls (Phase 2)
+    register_lifecycle_tools(server)
+
+    # 4. Register VM Snapshot Management (Phase 2)
+    register_snapshot_tools(server)
+
+    # 5. Register Hardware: Compute, Memory & Firmware (Phase 3)
+    register_compute_tools(server)
+
+    # 6. Register Hardware: Storage, Disks & Media (Phase 3)
+    register_storage_tools(server)
+
+    # 7. Register Hardware: Virtual Network Adapters (Phase 3)
+    register_network_tools(server)
+
+    # 8. Register Hardware: Display, Audio, USB, Ports, HGFS & Direct VMX (Phase 3)
+    register_device_tools(server)
+
+    logger.info("Registered all VMware discovery, lifecycle, management, snapshot, and virtual hardware tools.")
     return server

@@ -11,15 +11,80 @@ from typing import Any, Dict, List, Optional
 from vmware_mcp.logging import logger
 
 
+class CaseInsensitiveDict(dict):
+    """
+    Dictionary with case-insensitive key lookups while preserving original key casing.
+    Essential for VMware VMX files where keys like 'guestOS', 'virtualHW.version',
+    and 'sound.virtualDev' may be accessed in varied casing.
+    """
+
+    def __init__(self, *args, **kwargs):
+        super().__init__()
+        self._lower_map: Dict[str, str] = {}
+        self.update(*args, **kwargs)
+
+    def __setitem__(self, key: Any, value: Any) -> None:
+        key_str = str(key)
+        existing_key = self._lower_map.get(key_str.lower())
+        if existing_key and existing_key != key_str:
+            super().__delitem__(existing_key)
+        self._lower_map[key_str.lower()] = key_str
+        super().__setitem__(key_str, value)
+
+    def __getitem__(self, key: Any) -> Any:
+        real_key = self._lower_map.get(str(key).lower())
+        if real_key is not None:
+            return super().__getitem__(real_key)
+        raise KeyError(key)
+
+    def __delitem__(self, key: Any) -> None:
+        real_key = self._lower_map.pop(str(key).lower(), None)
+        if real_key is not None:
+            super().__delitem__(real_key)
+        else:
+            raise KeyError(key)
+
+    def __contains__(self, key: object) -> bool:
+        return str(key).lower() in self._lower_map
+
+    def get(self, key: Any, default: Any = None) -> Any:
+        real_key = self._lower_map.get(str(key).lower())
+        if real_key is not None:
+            return super().get(real_key, default)
+        return default
+
+    def pop(self, key: Any, default: Any = ...) -> Any:
+        real_key = self._lower_map.pop(str(key).lower(), None)
+        if real_key is not None:
+            return super().pop(real_key)
+        if default is not ...:
+            return default
+        raise KeyError(key)
+
+    def update(self, *args, **kwargs) -> None:
+        if args:
+            if hasattr(args[0], "items"):
+                for k, v in args[0].items():
+                    self[k] = v
+            else:
+                for k, v in args[0]:
+                    self[k] = v
+        for k, v in kwargs.items():
+            self[k] = v
+
+    def copy(self) -> "CaseInsensitiveDict":
+        return CaseInsensitiveDict(self)
+
+
 class VMXParser:
     """Safely parses and serializes VMware .vmx configuration dictionaries."""
 
     LINE_PATTERN = re.compile(r'^\s*([a-zA-Z0-9_\.:\-]+)\s*=\s*"(.*)"\s*$|^\s*([a-zA-Z0-9_\.:\-]+)\s*=\s*([^"\s]+)\s*$')
 
     @classmethod
-    def parse_file(cls, path: Path) -> Dict[str, str]:
-        """Read and parse a VMX file into a flat key-value dictionary."""
-        entries: Dict[str, str] = {}
+    def parse_file(cls, path: Path) -> CaseInsensitiveDict:
+        """Read and parse a VMX file into a case-insensitive key-value dictionary."""
+        entries = CaseInsensitiveDict()
         if not path.is_file():
             raise FileNotFoundError(f"VMX file does not exist: {path}")
 

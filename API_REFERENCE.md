@@ -1,363 +1,233 @@
-# MCP API REFERENCE: UNIVERSAL VMWARE WORKSTATION SERVER
+# UNIVERSAL VMWARE WORKSTATION MCP: COMPLETE API REFERENCE
 
-This document provides the formal Model Context Protocol (MCP) tool, resource, and prompt specifications for the **Universal VMware Workstation MCP Server**. All interfaces are defined strictly in accordance with standard JSON Schema.
-
----
-
-## 1. Tool Groups Overview
-
-To maintain optimal context utilization and avoid LLM hallucination, the server organizes capabilities into 10 cohesive tool domains:
-
-| Group | Tools Included | Primary Purpose |
-| :--- | :--- | :--- |
-| **1. Lifecycle** | `vm_list`, `vm_get_info`, `vm_power_on`, `vm_power_off`, `vm_restart`, `vm_suspend`, `vm_pause` | Power and execution state control |
-| **2. Provisioning** | `vm_create`, `vm_clone`, `vm_delete`, `vm_register`, `vm_unregister` | VM lifecycle, cloning, and cataloging |
-| **3. Configuration** | `vm_get_config`, `vm_set_config`, `vm_set_hardware`, `vm_attach_iso` | Safe VMX parameters and hardware topology |
-| **4. Storage (VMDK)** | `vmdk_create`, `vmdk_expand`, `vmdk_convert`, `vmdk_repair`, `vmdk_check_chain` | Low-level disk manipulation and health |
-| **5. Snapshots** | `snapshot_list`, `snapshot_take`, `snapshot_revert`, `snapshot_delete` | Point-in-time state branch management |
-| **6. Networking** | `network_list`, `network_get_leases`, `network_set_port_forward`, `network_delete_port_forward`, `network_set_static_dhcp` | DHCP, NAT, leases, and port forwarding |
-| **7. Guest Operations** | `guest_run_command`, `guest_run_script`, `guest_copy_to_guest`, `guest_copy_from_guest`, `guest_list_processes`, `guest_kill_process` | In-guest execution via VMware Tools |
-| **8. GUI & MKS** | `mks_capture_screenshot`, `mks_send_keys`, `mks_enable_vnc` | Headless screen capture and HID keyboard input |
-| **9. Diagnostics** | `diag_inspect_locks`, `diag_clean_stale_locks`, `diag_parse_log`, `diag_convert_core_dump`, `diag_host_health` | Hypervisor forensics, lockfiles, and crashes |
-| **10. Workflows** | `workflow_provision_linux`, `workflow_safe_snapshot`, `workflow_clean_teardown` | Composite multi-step high-level automations |
+This document provides the formal Model Context Protocol (MCP) tool specifications for the **Universal VMware Workstation MCP Server** (Phase 1, Phase 2, and Phase 3). All tools accept structured JSON arguments and return verified JSON payloads.
 
 ---
 
-## 2. Tool Specifications
+## 1. Summary of Exposed Tools (63 Tools)
 
-### Group 1: VM Lifecycle & Power Management
+### Foundational Discovery & Diagnostics (Phase 1 - 7 Tools)
+1. `vmware_detect_installation`: Detects installation paths, product codes, registry keys, and available binary executables.
+2. `vmware_get_version`: Returns hypervisor version (`25.0.1`), build number (`25219725`), and release series (`25H2`).
+3. `vmware_list_services`: Queries live execution state of Windows VMware daemons (`VMAuthdService`, `VMnetDHCP`, `VMware NAT Service`, etc.).
+4. `vmware_get_capabilities`: Reports hypervisor automation capabilities (`dictTool`, `vmcli`, `vmrun`, `vdiskmanager`, etc.).
+5. `vmware_health`: Comprehensive diagnostic check of installation health, service status, and WHP coexistence.
+6. `vmware_get_host_information`: Queries Windows host architecture, OS build, Hyper-V status, and active running VMs.
+7. `vmware_get_diagnostics`: Returns deep diagnostics, audit log size, and host optimization recommendations.
 
-#### `vm_list`
-Lists all known virtual machines on the host, combining active running processes with the registered inventory.
-- **Parameters**:
-  - `include_offline` (boolean, optional, default: `true`): Include registered powered-off VMs.
-- **Output Schema**:
-  ```json
-  {
-    "type": "object",
-    "properties": {
-      "vms": {
-        "type": "array",
-        "items": {
-          "type": "object",
-          "properties": {
-            "name": { "type": "string" },
-            "vmx_path": { "type": "string" },
-            "power_state": { "type": "string", "enum": ["on", "off", "suspended", "paused", "unknown"] },
-            "ip_address": { "type": "string" },
-            "guest_os": { "type": "string" }
-          },
-          "required": ["name", "vmx_path", "power_state"]
-        }
-      }
-    }
-  }
-  ```
+### Virtual Machine Inventory & Configuration (Phase 2 - 6 Tools)
+8. `vm_list`: Enumerates all virtual machines on the host (combining running processes, GUI library, and disk folders).
+9. `vm_get_info`: Retrieves full hardware topology (vCPU, RAM, NICs, Disks, firmware, guest OS, tools status).
+10. `vm_get_state`: Inspects real-time power state, active lock files (`.lck`), locking PIDs, and encryption flags.
+11. `vm_get_config`: Queries specific keys or extracts sanitized configuration parameters from the `.vmx` dictionary.
+12. `vm_register`: Registers an existing `.vmx` virtual machine into the VMware Workstation GUI library (`inventory.vmls`).
+13. `vm_unregister`: Removes a VM from the GUI library without deleting virtual disk files.
 
-#### `vm_power_on`
-Powers on a virtual machine.
-- **Parameters**:
-  - `vmx_path` (string, required): Full absolute path to target `.vmx` file.
-  - `headless` (boolean, optional, default: `true`): Run headlessly without launching the GUI window.
-- **Return Example**:
-  ```json
-  {
-    "success": true,
-    "vmx_path": "C:\\Virtual Machines\\Ubuntu\\Ubuntu.vmx",
-    "previous_state": "off",
-    "current_state": "on",
-    "verified": true,
-    "execution_time_ms": 1420
-  }
-  ```
+### Virtual Machine Provisioning & Lifecycle (Phase 2 - 12 Tools)
+14. `vm_create`: Provisions a new VM with Hardware Version 22, vCPUs, RAM, storage, and guest OS type.
+15. `vm_clone`: Clones an existing VM (supporting both full copies and linked snapshot-based clones).
+16. `vm_delete`: Permanently deletes VM files with safety confirmation tokens and automatic inventory cleanup.
+17. `vm_power_on`: Powers on a virtual machine headlessly (background) or in the visible GUI window.
+18. `vm_power_off`: Powers off a virtual machine with graceful soft shutdown or forced immediate cut.
+19. `vm_restart`: Reboots a virtual machine ('soft' graceful restart or 'hard' power reset).
+20. `vm_suspend`: Suspends VM execution and saves memory state to a checkpoint file (`.vmss`).
+21. `vm_resume`: Resumes execution of a suspended virtual machine.
+22. `vm_pause`: Freezes virtual CPU clocks in memory without writing to disk.
+23. `vm_unpause`: Resumes virtual CPU clocks for a paused virtual machine.
+24. `vm_open_gui`: Launches the VMware Workstation desktop GUI application displaying target VM.
+25. `vm_close_gui`: Requests closure of the VM tab in the VMware Workstation GUI.
 
-#### `vm_power_off`
-Stops an active virtual machine.
-- **Parameters**:
-  - `vmx_path` (string, required): Full path to target `.vmx` file.
-  - `mode` (string, optional, enum: `["soft", "hard"]`, default: `"soft"`): Graceful guest shutdown (`soft`) vs immediate power cut (`hard`).
-  - `timeout_sec` (integer, optional, default: `60`): Seconds to wait for soft shutdown before failing or escalating.
-- **Return Example**:
-  ```json
-  {
-    "success": true,
-    "vmx_path": "C:\\Virtual Machines\\Ubuntu\\Ubuntu.vmx",
-    "mode": "soft",
-    "current_state": "off",
-    "verified": true
-  }
-  ```
+### Snapshot Management (Phase 2 - 5 Tools)
+26. `vm_snapshot_list`: Lists all snapshots for a VM, including tree hierarchy, descriptions, and timestamps.
+27. `vm_snapshot_create`: Creates a point-in-time snapshot with name and optional description.
+28. `vm_snapshot_revert`: Reverts VM state to a designated snapshot.
+29. `vm_snapshot_delete`: Deletes a snapshot and merges delta storage (with optional recursive child deletion).
+30. `vm_snapshot_rename`: Updates snapshot display name and description in `.vmsd` without altering disk data.
 
----
+### Virtual Hardware: Compute, Memory & Firmware (Phase 3 - 8 Tools)
+31. `hw_get_cpu`: Inspects virtual CPU count, cores per socket, socket allocation, hot-add, and nested virtualization settings.
+32. `hw_set_cpu`: Configures virtual CPU count, cores per socket, hot-add, Intel VT-x/AMD-V nested virtualization, and vPMC.
+33. `hw_get_memory`: Inspects virtual RAM capacity in MB and GB, and memory hot-add setting.
+34. `hw_set_memory`: Configures virtual RAM allocation in Megabytes (MB) and memory hot-add.
+35. `hw_get_firmware`: Inspects boot firmware architecture (BIOS or UEFI), Secure Boot status, and virtual TPM.
+36. `hw_set_firmware`: Configures boot firmware (BIOS or UEFI), UEFI Secure Boot, and virtual TPM (vTPM).
+37. `hw_get_compatibility`: Inspects virtual hardware compatibility version, guest OS identifier, and VM display name.
+38. `hw_set_compatibility`: Configures virtual hardware version (e.g. 21, 22), guest OS type, and display name.
 
-### Group 2: VM Provisioning & Inventory
+### Virtual Hardware: Storage Controllers, Disks & Media (Phase 3 - 11 Tools)
+39. `hw_list_controllers`: Lists all virtual storage controllers (SCSI, SATA, NVMe, IDE) configured in the VM.
+40. `hw_set_controller`: Configures or adds a storage controller (enable NVMe, change SCSI model to pvscsi/lsilogic).
+41. `hw_list_disks`: Inspects and lists all attached virtual hard disks, their bus nodes (e.g. `scsi0:0`), and sizes.
+42. `hw_attach_disk`: Attaches an existing VMDK virtual disk to a specified storage node (e.g. `scsi0:0`, `nvme0:0`, `sata0:0`).
+43. `hw_detach_disk`: Detaches a virtual disk from a storage node (does not delete the underlying VMDK file).
+44. `hw_create_and_attach_disk`: Creates a new virtual disk file via `vmware-vdiskmanager` and attaches it to the VM.
+45. `hw_expand_disk`: Expands an existing virtual disk (`.vmdk`) to a larger capacity using `vmware-vdiskmanager`.
+46. `hw_list_optical_drives`: Inspects and lists all CD/DVD optical drives in the VM and mounted ISO media.
+47. `hw_attach_iso`: Mounts an ISO disk image to an optical CD/DVD drive (e.g. `sata0:1`, `ide1:0`).
+48. `hw_eject_iso`: Ejects an ISO disk image from a virtual CD/DVD drive.
+49. `hw_configure_floppy`: Configures or attaches a virtual floppy disk drive and `.flp` disk image.
 
-#### `vm_create`
-Provisions a new virtual machine from scratch using native hardware version 22 template structures.
-- **Parameters**:
-  - `name` (string, required): Virtual machine display name.
-  - `target_dir` (string, required): Host folder path where VM files will reside.
-  - `guest_os` (string, required): Guest identifier (e.g. `ubuntu-64`, `other6xlinux-64`, `windows11-64`).
-  - `vcpus` (integer, optional, default: `2`): Number of virtual CPUs.
-  - `memory_mb` (integer, optional, default: `4096`): Memory size in megabytes.
-  - `disk_size_gb` (integer, optional, default: `40`): Primary virtual disk capacity in GB.
-  - `firmware` (string, optional, enum: `["efi", "bios"]`, default: `"efi"`): Boot firmware.
-- **Return Example**:
-  ```json
-  {
-    "success": true,
-    "vmx_path": "C:\\Virtual Machines\\DevBox\\DevBox.vmx",
-    "vmdk_path": "C:\\Virtual Machines\\DevBox\\DevBox.vmdk",
-    "hardware_version": "22",
-    "registered_in_gui": true
-  }
-  ```
+### Virtual Hardware: Virtual Network Adapters (Phase 3 - 3 Tools)
+50. `hw_list_network_adapters`: Inspects and lists all virtual network adapters (`ethernet0`-`9`), network modes, and MAC addresses.
+51. `hw_set_network_adapter`: Configures or adds a virtual network adapter (NAT, Bridged, Host-Only, Custom VMnet, `vmxnet3`/`e1000e`, static/generated MAC).
+52. `hw_remove_network_adapter`: Disables and removes a virtual network adapter from the virtual machine.
 
-#### `vm_clone`
-Creates a full or linked clone of an existing virtual machine.
-- **Parameters**:
-  - `source_vmx` (string, required): Source `.vmx` path.
-  - `dest_vmx` (string, required): Destination `.vmx` path.
-  - `clone_type` (string, required, enum: `["full", "linked"]`): Clone type.
-  - `snapshot_name` (string, optional): Required if `clone_type` is `linked`.
-  - `clone_name` (string, optional): Display name for the cloned VM.
+### Virtual Hardware: Display, Peripherals & VMX Mutation (Phase 3 - 11 Tools)
+53. `hw_get_display`: Inspects virtual display adapter, 3D hardware acceleration status, VRAM size, and monitor count.
+54. `hw_set_display`: Configures virtual display parameters, 3D graphics acceleration, and video RAM (VRAM) allocation.
+55. `hw_configure_usb`: Configures virtual USB controller architecture (USB 1.1, USB 2.0, USB 3.0, USB 3.1 xHCI).
+56. `hw_configure_sound`: Configures virtual audio card (e.g. High Definition Audio `hdaudio` or `es1371`).
+57. `hw_configure_serial`: Configures a virtual serial (COM) port connected to a named pipe, file, or physical port.
+58. `hw_configure_parallel`: Configures a virtual parallel (LPT) port.
+59. `hw_list_shared_folders`: Inspects and lists all Host-Guest Shared Folders (HGFS) configured for the virtual machine.
+60. `hw_configure_shared_folder`: Configures or mounts a Host-Guest Shared Folder (HGFS) offline and at runtime via `vmrun`.
+61. `hw_remove_shared_folder`: Removes a Host-Guest Shared Folder (HGFS) from the virtual machine.
+62. `vm_set_config_entry`: Safely sets or updates an arbitrary VMX key using `dictTool` with backup, validation, and verification.
+63. `vm_remove_config_entry`: Safely removes an arbitrary configuration key from the VMX file using `dictTool`.
 
 ---
 
-### Group 3: Configuration & Hardware Management
+## 2. Tool Parameter & Schema Details
 
-#### `vm_get_config`
-Retrieves hardware configuration and VMX properties.
-- **Parameters**:
-  - `vmx_path` (string, required): Path to `.vmx` file.
-  - `keys` (array of strings, optional): Specific keys to query. If omitted, returns core topology (CPU, RAM, Disks, NICs, Display).
+### VM Identification Principle
+All VM operations accept a flexible `identifier` argument:
+- Full path to `.vmx` file (e.g. `C:\Users\gaumi\Documents\Virtual Machines\Ubuntu 64-bit\Ubuntu 64-bit.vmx`).
+- Registered GUI Display Name (e.g. `Ubuntu 64-bit`, case-insensitive).
+- VM UUID (e.g. `56 4d 0a 70 1b a7 cb 55-a4 0e 23 27 33 c3 bf 7c`).
+- Relative folder name inside default VMs directory.
 
-#### `vm_set_config`
-Safely adds or modifies key-value configuration parameters using `dictTool.exe`.
-- **Parameters**:
-  - `vmx_path` (string, required): Path to `.vmx` file.
-  - `entries` (object, required): Map of key-value pairs (e.g. `{"memsize": "8192", "mks.enable3d": "TRUE"}`).
-- **Safety Rule**: Verified against running status; rejects direct edits if VM is actively running unless key is hot-add compatible.
-
-#### `vm_attach_iso`
-Mounts an ISO image to a virtual CD/DVD-ROM drive.
-- **Parameters**:
-  - `vmx_path` (string, required): Path to `.vmx` file.
-  - `iso_path` (string, required): Absolute host path to `.iso` image.
-  - `device_node` (string, optional, default: `"sata0:1"`): Virtual bus device node.
+### Dry-Run & Change Previews
+All virtual hardware modification tools support `dry_run=true`. When `dry_run` is enabled, the tool performs full syntax, topology, dependency, and power-state validation, producing a `ChangePreviewResult` containing:
+- `dry_run`: `true`
+- `applied`: `false`
+- `valid`: `true` or `false`
+- `changes`: List of specific keys with `old_value`, `new_value`, and `action` (`add`, `update`, `remove`, `unchanged`).
+- `warnings`: Actionable warnings (e.g. recommended RAM boundaries, controller activation notices).
+- `errors`: Blocker messages (e.g. attempting to change firmware while VM is running, invalid CPU divisor).
 
 ---
 
-### Group 4: Virtual Storage & VMDK Operations
-
-#### `vmdk_create`
-Creates a standalone virtual disk file.
-- **Parameters**:
-  - `vmdk_path` (string, required): Destination `.vmdk` path.
-  - `size` (string, required): Size with unit (e.g. `40GB`, `2000MB`).
-  - `adapter` (string, optional, enum: `["lsilogic", "ide", "buslogic", "nvme"]`, default: `"lsilogic"`).
-  - `disk_type` (integer, optional, enum: `[0, 1, 2, 3]`, default: `0`): `0` = single growable, `1` = split 2GB growable, `2` = preallocated flat.
-
-#### `vmdk_expand`
-Expands a virtual disk to a larger capacity.
-- **Parameters**:
-  - `vmdk_path` (string, required): Target `.vmdk` path.
-  - `new_capacity` (string, required): Target size (e.g. `100GB`).
+### `hw_get_cpu` & `hw_set_cpu`
+Inspect and configure CPU topology and nested virtualization.
+- **Parameters (`hw_set_cpu`)**:
+  - `identifier` (string, required): VM identifier.
+  - `vcpus` (integer, optional): Total virtual CPUs (must be divisible by `cores_per_socket`).
+  - `cores_per_socket` (integer, optional): Virtual cores per socket.
+  - `hotadd` (boolean, optional): Enable CPU hot-add while VM is powered on.
+  - `vhv_enabled` (boolean, optional): Enable Intel VT-x/AMD-V nested hardware virtualization.
+  - `vpmc_enabled` (boolean, optional): Enable virtual CPU performance monitoring counters.
+  - `dry_run` (boolean, optional, default: `false`): Preview changes without modifying configuration.
+  - `force` (boolean, optional, default: `false`): Bypass non-fatal validation warnings.
 
 ---
 
-### Group 5: Snapshot Management
-
-#### `snapshot_list`
-Lists the complete snapshot hierarchy for a virtual machine.
-- **Parameters**:
-  - `vmx_path` (string, required): Target `.vmx` file.
-- **Output Schema**:
-  ```json
-  {
-    "type": "object",
-    "properties": {
-      "snapshots": {
-        "type": "array",
-        "items": {
-          "type": "object",
-          "properties": {
-            "name": { "type": "string" },
-            "description": { "type": "string" },
-            "is_current": { "type": "boolean" },
-            "timestamp": { "type": "string" }
-          },
-          "required": ["name"]
-        }
-      }
-    }
-  }
-  ```
-
-#### `snapshot_take`
-Creates a point-in-time snapshot.
-- **Parameters**:
-  - `vmx_path` (string, required): Path to `.vmx` file.
-  - `name` (string, required): Snapshot name (no forward slashes).
-  - `description` (string, optional): Descriptive note.
-
-#### `snapshot_revert`
-Reverts VM state to a specified snapshot.
-- **Parameters**:
-  - `vmx_path` (string, required): Path to `.vmx` file.
-  - `name` (string, required): Snapshot name.
+### `hw_get_memory` & `hw_set_memory`
+Inspect and configure virtual machine RAM capacity.
+- **Parameters (`hw_set_memory`)**:
+  - `identifier` (string, required): VM identifier.
+  - `memory_mb` (integer, required): RAM allocated in MB (must be >= 4MB, recommended multiple of 4).
+  - `hotadd` (boolean, optional): Enable RAM hot-add while VM is powered on.
+  - `dry_run` (boolean, optional, default: `false`): Preview changes without writing to disk.
 
 ---
 
-### Group 6: Networking & DHCP
-
-#### `network_get_leases`
-Parses the host DHCP leases file (`vmnetdhcp.leases`) to retrieve active IP assignments, MAC addresses, and hostnames.
-- **Parameters**:
-  - `vmnet` (string, optional, default: `"vmnet8"`): Target virtual network segment.
-- **Output Schema**:
-  ```json
-  {
-    "type": "object",
-    "properties": {
-      "leases": {
-        "type": "array",
-        "items": {
-          "type": "object",
-          "properties": {
-            "ip_address": { "type": "string" },
-            "mac_address": { "type": "string" },
-            "hostname": { "type": "string" },
-            "lease_start": { "type": "string" },
-            "lease_end": { "type": "string" },
-            "is_active": { "type": "boolean" }
-          },
-          "required": ["ip_address", "mac_address"]
-        }
-      }
-    }
-  }
-  ```
-
-#### `network_set_port_forward`
-Configures a NAT port forwarding rule on the host.
-- **Parameters**:
-  - `vmnet` (string, optional, default: `"vmnet8"`): Virtual switch.
-  - `protocol` (string, required, enum: `["tcp", "udp"]`): Protocol.
-  - `host_port` (integer, required): Port on the Windows host.
-  - `guest_ip` (string, required): IP address of the guest machine.
-  - `guest_port` (integer, required): Target port on the guest machine.
-  - `description` (string, optional): Rule description.
+### `hw_get_firmware` & `hw_set_firmware`
+Inspect and configure boot firmware, Secure Boot, and virtual TPM.
+- **Parameters (`hw_set_firmware`)**:
+  - `identifier` (string, required): VM identifier.
+  - `firmware` (string, optional, enum: `["bios", "efi"]`): Firmware type.
+  - `secure_boot` (boolean, optional): Enable UEFI Secure Boot (automatically configures `firmware="efi"`).
+  - `vtpm` (boolean, optional): Enable virtual Trusted Platform Module.
+  - `dry_run` (boolean, optional, default: `false`): Preview changes.
 
 ---
 
-### Group 7: Guest Operations (VMware Tools)
-
-#### `guest_run_command`
-Executes an executable inside the guest operating system.
-- **Parameters**:
-  - `vmx_path` (string, required): Path to `.vmx` file.
-  - `guest_username` (string, required): User account inside guest.
-  - `guest_password` (string, required): Password inside guest.
-  - `program_path` (string, required): Absolute binary path in guest (e.g. `/usr/bin/uptime`).
-  - `args` (string, optional): Arguments string.
-  - `wait` (boolean, optional, default: `true`): Wait for process completion.
-
-#### `guest_run_script`
-Runs an inline bash, sh, cmd, or PowerShell script inside the guest.
-- **Parameters**:
-  - `vmx_path` (string, required): Path to `.vmx` file.
-  - `guest_username` (string, required): Guest user account.
-  - `guest_password` (string, required): Guest password.
-  - `interpreter` (string, optional, default: `"/bin/bash"`): Path to interpreter in guest.
-  - `script_text` (string, required): Script body to execute.
-- **Return Example**:
-  ```json
-  {
-    "success": true,
-    "exit_code": 0,
-    "stdout": "Linux cachyos-box 6.13.0-cachyos #1 SMP PREEMPT_DYNAMIC x86_64\n",
-    "stderr": ""
-  }
-  ```
+### `hw_list_disks`, `hw_attach_disk` & `hw_detach_disk`
+Inspect, attach, and detach virtual hard disks.
+- **Parameters (`hw_attach_disk`)**:
+  - `identifier` (string, required): VM identifier.
+  - `node` (string, required): Storage bus node (`scsi0:0`, `nvme0:0`, `sata0:0`, `ide0:0`).
+  - `vmdk_path` (string, required): Path to `.vmdk` file.
+  - `mode` (string, optional, default: `"persistent"`): `persistent`, `independent-persistent`, `independent-nonpersistent`.
+  - `dry_run` (boolean, optional, default: `false`): Preview changes.
 
 ---
 
-### Group 8: Screen Capture & MKS GUI Engine
-
-#### `mks_capture_screenshot`
-Captures a high-resolution PNG screenshot directly from the hypervisor MKS framebuffer.
-- **Parameters**:
-  - `vmx_path` (string, required): Target `.vmx` file.
-  - `output_path` (string, optional): File path to save PNG on host. If omitted, returns image directly as base64 payload.
-- **Advantage**: Bypasses guest OS, operates headlessly, and requires **zero guest credentials or VMware Tools**.
-
-#### `mks_send_keys`
-Injects virtual keystrokes into the virtual hardware keyboard buffer.
-- **Parameters**:
-  - `vmx_path` (string, required): Target `.vmx` file.
-  - `sequence` (string, required): Keystroke sequence (e.g. `"<Enter>"`, `"boot<Enter>"`).
+### `hw_create_and_attach_disk` & `hw_expand_disk`
+Provisions brand new virtual disks and expands existing disk capacity using `vmware-vdiskmanager`.
+- **Parameters (`hw_create_and_attach_disk`)**:
+  - `identifier` (string, required): VM identifier.
+  - `node` (string, required): Target storage node (e.g. `scsi0:1`).
+  - `size_gb` (float, required): Disk capacity in Gigabytes.
+  - `adapter_type` (string, optional, default: `"lsilogic"`): Adapter architecture (`lsilogic`, `ide`, `buslogic`).
+  - `disk_type` (integer, optional, default: `0`): `0` = single growable, `1` = split growable, `2` = preallocated.
+  - `filename` (string, optional): Custom VMDK path (defaults to auto-generated path in VM directory).
+  - `dry_run` (boolean, optional, default: `false`): Preview operation.
 
 ---
 
-### Group 9: Diagnostics & Forensics
-
-#### `diag_inspect_locks`
-Scans a VM directory for `.lck` lock files and determines if the locking process is dead or alive.
-- **Parameters**:
-  - `vmx_path` (string, required): Path to `.vmx` file.
-
-#### `diag_clean_stale_locks`
-Safely purges abandoned `.lck` directories left behind after host power failures or crashes.
-- **Parameters**:
-  - `vmx_path` (string, required): Path to `.vmx` file.
-  - `force` (boolean, optional, default: `false`): Must be set to true to confirm removal after verifying no active `vmware-vmx.exe` process owns the lock.
-
-#### `diag_parse_log`
-Parses the most recent `vmware.log` to extract hypervisor panics, BIOS errors, device dropouts, and WHP conflicts.
-- **Parameters**:
-  - `vmx_path` (string, required): Path to `.vmx` file.
-  - `severity` (string, optional, enum: `["all", "warning", "error", "panic"]`, default: `"error"`): Filtering level.
+### `hw_attach_iso` & `hw_eject_iso`
+Mount and eject ISO disc images on optical CD/DVD drives.
+- **Parameters (`hw_attach_iso`)**:
+  - `identifier` (string, required): VM identifier.
+  - `node` (string, required): Target optical drive node (e.g. `sata0:1`, `ide1:0`).
+  - `iso_path` (string, required): Path to `.iso` disk image.
+  - `start_connected` (boolean, optional, default: `true`): Connect at boot.
+  - `autodetect` (boolean, optional, default: `false`): Auto-detect physical drive media.
 
 ---
 
-### Group 10: Composite Workflows
-
-#### `workflow_provision_linux`
-Executes an end-to-end automated deployment of a Linux VM:
-1. Creates directory and VMX (HW version 22).
-2. Creates virtual disk (VMDK).
-3. Author cloud-init user-data and meta-data into an ISO via bundled `mkisofs.exe`.
-4. Attaches base OS install ISO and cloud-init ISO.
-5. Powers on VM headlessly.
-6. Polls host DHCP leases (`vmnetdhcp.leases`) until guest IP is assigned.
-7. Verifies network connectivity.
-
-- **Parameters**:
-  - `vm_name` (string, required): Name for the new VM.
-  - `install_dir` (string, required): Host folder path.
-  - `base_iso_path` (string, required): Path to Linux ISO (e.g. CachyOS, Ubuntu, Arch).
-  - `cloud_init_user_data` (string, optional): Cloud-init configuration.
-  - `vcpus` (integer, optional, default: `4`): vCPUs.
-  - `memory_mb` (integer, optional, default: `8192`): RAM in MB.
-  - `disk_gb` (integer, optional, default: `60`): Disk size in GB.
+### `hw_list_network_adapters` & `hw_set_network_adapter`
+Inspect and configure virtual network adapters (vNICs).
+- **Parameters (`hw_set_network_adapter`)**:
+  - `identifier` (string, required): VM identifier.
+  - `index` (integer, optional, default: `0`): Adapter index (`0` for `ethernet0`, up to `9`).
+  - `connection_type` (string, optional, enum: `["nat", "bridged", "hostonly", "custom"]`): Network mode.
+  - `vnet` (string, optional): Specific VMnet binding (e.g. `vmnet1`, `vmnet8`).
+  - `virtual_dev` (string, optional, enum: `["e1000", "e1000e", "vmxnet3"]`): Driver model.
+  - `mac_address_type` (string, optional, enum: `["generated", "static"]`): MAC allocation mode.
+  - `mac_address` (string, optional): Static MAC address (format `00:50:56:XX:XX:XX`).
+  - `start_connected` (boolean, optional): Connect at power on.
+  - `wake_on_pck_recv` (boolean, optional): Wake-on-LAN.
 
 ---
 
-## 3. MCP Resources
-
-The server exposes read-only real-time context resources that agents can query directly without invoking tools:
-
-1. `vmware://inventory`: Current host VM inventory, power status, and registered paths.
-2. `vmware://leases`: Real-time active DHCP lease table from `vmnetdhcp.leases`.
-3. `vmware://networks`: Available virtual network adapters, subnets, and NAT configurations.
-4. `vmware://host/status`: VMware Workstation version, installed services, Hyper-V/WHP status.
+### `hw_get_display` & `hw_set_display`
+Inspect and configure 3D graphics acceleration, VRAM, and monitor count.
+- **Parameters (`hw_set_display`)**:
+  - `identifier` (string, required): VM identifier.
+  - `enable_3d` (boolean, optional): Enable hardware 3D acceleration.
+  - `vram_mb` (integer, optional): VRAM size in MB (32MB to 8192MB).
+  - `num_displays` (integer, optional): Number of monitors (1 to 4).
 
 ---
 
-## 4. MCP Prompts
+### `hw_configure_usb`, `hw_configure_sound`, `hw_configure_serial`, `hw_configure_parallel`
+Configure peripheral devices.
+- `hw_configure_usb`: Configure USB `1.1`, `2.0`, `3.0`, or `3.1` (xHCI).
+- `hw_configure_sound`: Configure virtual audio card (`hdaudio` or `es1371`).
+- `hw_configure_serial`: Configure serial COM port (`pipe`, `file`, `device`, named pipes, yield on MSR).
+- `hw_configure_parallel`: Configure parallel LPT port (`file`, `device`).
 
-The server provides structured prompts to guide LLMs through complex virtualization tasks:
+---
 
-1. `troubleshoot_vm_boot`: Automated diagnostic protocol to inspect lockfiles, parse `vmware.log`, capture an MKS screen, and identify why a VM won't boot.
-2. `provision_developer_workstation`: Step-by-step assistant for provisioning and configuring a custom Linux development environment with shared folders, SSH access, and performance tuning.
+### `hw_configure_shared_folder` & `hw_remove_shared_folder`
+Configure Host-Guest Shared Folders (HGFS) with simultaneous offline VMX persistence and live runtime synchronization via `vmrun`.
+- **Parameters (`hw_configure_shared_folder`)**:
+  - `identifier` (string, required): VM identifier.
+  - `share_name` (string, required): Share name inside the guest.
+  - `host_path` (string, required): Host directory path.
+  - `guest_name` (string, optional): Mount name in guest.
+  - `read_only` (boolean, optional, default: `false`): Read-only permission.
+  - `enabled` (boolean, optional, default: `true`): Enable status.
+
+---
+
+### `vm_set_config_entry` & `vm_remove_config_entry`
+Low-level atomic configuration tools using `dictTool` with timestamped automatic backups and validation.
+- **Parameters (`vm_set_config_entry`)**:
+  - `identifier` (string, required): VM identifier.
+  - `key` (string, required): VMX configuration key name.
+  - `value` (string, required): Value string.
+  - `dry_run` (boolean, optional, default: `false`): Preview change.
+  - `force` (boolean, optional, default: `false`): Bypass non-fatal validation warnings.

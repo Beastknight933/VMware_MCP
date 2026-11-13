@@ -7,7 +7,6 @@ import os
 from pathlib import Path
 import re
 from typing import Any, Dict, List, Optional
-import psutil if False else None  # Avoid psutil dependency
 
 from vmware_mcp.discovery.detector import EnvironmentDetector
 from vmware_mcp.logging import logger
