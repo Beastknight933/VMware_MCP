@@ -118,6 +118,7 @@ class ProvisioningEngine:
             "firmware": firmware,
             "hardware_version": "22",
             "registered": True,
+            "method_used": "vmcli_create_and_dicttool" if (env.capabilities.get("vmcli_available") and dict_tool.is_available) else "vmcli_create_and_vmxparser",
         }
 
     @classmethod
@@ -176,6 +177,7 @@ class ProvisioningEngine:
             "clone_type": mode,
             "clone_name": display_name,
             "snapshot_base": snapshot_name if mode == "linked" else None,
+            "method_used": f"vmrun_clone_{mode}",
             "verified": norm_dst.is_file(),
         }
 
@@ -268,5 +270,6 @@ class ProvisioningEngine:
             "display_name": state.display_name,
             "vmx_path": str(norm_path),
             "directory_deleted": str(vm_dir),
+            "method_used": "vmrun_deleteVM" if deleted_via_vmrun else "filesystem_rmtree",
             "verified": is_deleted,
         }

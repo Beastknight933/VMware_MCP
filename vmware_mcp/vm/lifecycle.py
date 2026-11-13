@@ -95,6 +95,7 @@ class LifecycleEngine:
             "previous_state": state.power_state,
             "current_state": "on",
             "headless": headless,
+            "method_used": "vmrun_start_nogui" if headless else "vmrun_start_gui",
             "verified": True,
         }
 
@@ -160,6 +161,7 @@ class LifecycleEngine:
             "previous_state": state.power_state,
             "current_state": "off",
             "mode": stop_mode,
+            "method_used": f"vmrun_stop_{stop_mode}",
             "verified": True,
         }
 
@@ -180,6 +182,7 @@ class LifecycleEngine:
             "success": True,
             "vmx_path": str(norm_path),
             "mode": reset_mode,
+            "method_used": f"vmrun_reset_{reset_mode}",
             "verified": res.success,
         }
 
@@ -202,6 +205,7 @@ class LifecycleEngine:
             "success": True,
             "vmx_path": str(norm_path),
             "current_state": new_state.power_state,
+            "method_used": f"vmrun_suspend_{suspend_mode}",
             "verified": new_state.power_state in ("suspended", "off"),
         }
 
@@ -230,6 +234,7 @@ class LifecycleEngine:
             "success": True,
             "vmx_path": str(norm_path),
             "current_state": new_state.power_state,
+            "method_used": "vmrun_pause",
             "verified": new_state.power_state == "paused",
         }
 
@@ -258,6 +263,7 @@ class LifecycleEngine:
             "success": True,
             "vmx_path": str(norm_path),
             "current_state": new_state.power_state,
+            "method_used": "vmrun_unpause",
             "verified": new_state.power_state == "on",
         }
 
@@ -276,6 +282,7 @@ class LifecycleEngine:
             "success": True,
             "vmx_path": str(norm_path),
             "message": f"Launched VMware Workstation GUI window for {norm_path.name}",
+            "method_used": "vmware_gui_spawn",
         }
 
     @classmethod
@@ -292,4 +299,5 @@ class LifecycleEngine:
             "success": True,
             "vmx_path": str(norm_path),
             "message": f"Requested GUI close for {norm_path.name}",
+            "method_used": "vmware_gui_close",
         }

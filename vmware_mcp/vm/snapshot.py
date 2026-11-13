@@ -52,6 +52,7 @@ class SnapshotEngine:
             "snapshot_names": names,
             "hierarchy": vmsd_snapshots,
             "raw_tree": res.stdout.strip(),
+            "method_used": "vmrun_listSnapshots_showTree",
         }
 
     @classmethod
@@ -91,6 +92,7 @@ class SnapshotEngine:
             "vmx_path": str(norm_path),
             "snapshot_name": clean_name,
             "description": description,
+            "method_used": "vmrun_snapshot",
             "verified": verified,
         }
 
@@ -112,6 +114,7 @@ class SnapshotEngine:
             "success": True,
             "vmx_path": str(norm_path),
             "reverted_to": clean_name,
+            "method_used": "vmrun_revertToSnapshot",
             "verified": res.success,
         }
 
@@ -152,6 +155,7 @@ class SnapshotEngine:
             "vmx_path": str(norm_path),
             "deleted_snapshot": clean_name,
             "and_delete_children": and_delete_children,
+            "method_used": "vmrun_deleteSnapshot",
             "verified": verified,
         }
 
@@ -182,5 +186,6 @@ class SnapshotEngine:
             "old_name": current_name,
             "new_name": new_name,
             "new_description": new_description,
+            "method_used": "vmsd_rename",
             "verified": True,
         }

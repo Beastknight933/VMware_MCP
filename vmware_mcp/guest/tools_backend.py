@@ -487,6 +487,8 @@ echo 1 > "{done_guest}"
             "destination_guest": guest_path,
             "bytes_transferred": norm_host.stat().st_size,
             "success": True,
+            "method_used": "vmrun_CopyFileFromHostToGuest",
+            "verified": True,
         }
 
     @classmethod
@@ -515,12 +517,21 @@ echo 1 > "{done_guest}"
                 category="EXECUTION",
             )
 
-        size = norm_host.stat().st_size if norm_host.is_file() else 0
+        if not norm_host.is_file():
+            raise VMwareMCPError(
+                message=f"Host destination file '{norm_host}' was not created by hypervisor copy operation.",
+                code="ERR_COPY_VERIFICATION_FAILED",
+                category="VERIFICATION",
+            )
+
+        size = norm_host.stat().st_size
         return {
             "source_guest": guest_path,
             "destination_host": str(norm_host),
             "bytes_transferred": size,
             "success": True,
+            "method_used": "vmrun_CopyFileFromGuestToHost",
+            "verified": True,
         }
 
     @classmethod

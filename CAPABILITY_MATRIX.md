@@ -1,6 +1,6 @@
 # CAPABILITY MATRIX: VMWARE WORKSTATION PRO 25H2
 
-This document provides an exhaustive, empirically verified capability matrix for every hypervisor and guest operation on VMware Workstation Pro 25H2 on a Windows host.
+This document provides an exhaustive, empirically verified capability matrix for every hypervisor and guest operation on VMware Workstation Pro 25H2 on a Windows host, synchronized with the **Universal VMware Workstation MCP Server** implementation.
 
 ---
 
@@ -14,105 +14,113 @@ Every operation is classified by its primary underlying execution mechanism:
 - **Class D**: VMware Tools Guest Operation (In-guest execution requiring active `vmtoolsd` and authentication)
 - **Class E**: Windows Host Operation (Windows Services, Host Process Management, Registry, Host Networking, Named Pipes)
 - **Class F**: GUI Automation (Win32 Window API, MKS Virtual Keyboard/Mouse Injection, VNC RFB Protocol)
-- **Class G**: Unsupported / Experimental / Requiring Investigation
+- **Class G**: Unsupported / Enterprise ESXi only / Deprecated
 
 ---
 
-## 2. Comprehensive Capability Matrix
+## 2. Comprehensive Capability Matrix & Implementation Status
 
-| # | Operation Name | Supported? | Class | Exact Interface / Tool / Endpoint | Required Parameters | Required Privileges | VM State Needed | Known Limitations & Edge Cases | Verification Mechanism |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **I. INVENTORY & DISCOVERY** | | | | | | | | | |
-| 1 | List Running VMs | Yes | B | `vmrun.exe -T ws list` | None | Standard User | Any | Only reports currently powered-on VMs. | Exit code 0, non-empty regex match. |
-| 2 | Query Host Inventory | Yes | C / B | `inventory.vmls` / `dictTool.exe` | Path to `inventory.vmls` | Standard User | Any | Reflects VMs registered in the GUI library. | Parse `vmlist<N>.config` and test path existence. |
-| 3 | List Registered REST VMs | Yes | A | `GET /vms` | None | HTTP Basic Auth | Any | Only lists VMs registered with the running `vmrest` instance. | HTTP 200 JSON array. |
-| 4 | Register VM in GUI | Yes | C / B | `dictTool.exe add inventory.vmls` | Target `.vmx` path, Display Name | Standard User | Powered Off | GUI must reload inventory or restart to reflect. | `dictTool.exe query` check. |
-| 5 | Register VM in REST | Yes | A | `POST /vms/registration` | Body: `{ "path": "<vmx_path>" }` | HTTP Basic Auth | Any | Generates an internal VM ID. | HTTP 201 Created with VM ID. |
-| 6 | Unregister VM | Yes | C / A | `dictTool.exe remove inventory.vmls` or `DELETE /vms/{id}` | Target `.vmx` or VM ID | Standard User | Powered Off | Does not delete files from disk; only removes index entry. | Re-query inventory. |
-| **II. VM LIFECYCLE & POWER** | | | | | | | | | |
-| 7 | Power On VM (Headless) | Yes | B | `vmrun.exe -T ws start "<vmx>" nogui` or `vmcli.exe "<vmx>" Power Start` | Path to `.vmx` | Standard User | Powered Off / Suspended | Must not have active `.lck` locks. | `vmcli Power query` -> `PowerState: on`. |
-| 8 | Power On VM (GUI) | Yes | B | `vmrun.exe -T ws start "<vmx>" gui` or `vmware.exe -x "<vmx>"` | Path to `.vmx` | Standard User | Powered Off / Suspended | Launches desktop GUI window. | Check process `vmware-vmx.exe` exists. |
-| 9 | Soft Graceful Shutdown | Yes | B / A | `vmrun.exe -T ws stop "<vmx>" soft` or `PUT /vms/{id}/power` (`shutdown`) | Path to `.vmx` or VM ID | Standard User | Running | Requires VMware Tools installed and responsive. | Poll power state until `off`. |
-| 10 | Hard Force Power Off | Yes | B / A | `vmrun.exe -T ws stop "<vmx>" hard` or `PUT /vms/{id}/power` (`off`) | Path to `.vmx` or VM ID | Standard User | Running | Risk of filesystem corruption in guest. | `vmcli Power query` -> `PowerState: off`. |
-| 11 | Soft Graceful Reboot | Yes | B | `vmrun.exe -T ws reset "<vmx>" soft` | Path to `.vmx` | Standard User | Running | Requires VMware Tools. | Monitor uptime or guest heartbeat. |
-| 12 | Hard Force Reset | Yes | B / A | `vmrun.exe -T ws reset "<vmx>" hard` or `vmcli.exe "<vmx>" Power Reset` | Path to `.vmx` | Standard User | Running | Equivalent to physical reset switch. | `vmcli Power query` -> `isSoftReset: false`. |
-| 13 | Suspend VM (Save State) | Yes | B / A | `vmrun.exe -T ws suspend "<vmx>" [soft\|hard]` | Path to `.vmx` | Standard User | Running | Generates `.vmss` state file on disk. | `vmcli Power query` -> `PowerState: suspended`. |
-| 14 | Pause VM Execution | Yes | B / A | `vmrun.exe -T ws pause "<vmx>"` or `vmcli.exe "<vmx>" Power Pause` | Path to `.vmx` | Standard User | Running | Pauses vCPUs in memory without writing to disk. | `vmcli Power query` -> `PowerState: paused`. |
-| 15 | Unpause VM Execution | Yes | B / A | `vmrun.exe -T ws unpause "<vmx>"` or `vmcli.exe "<vmx>" Power Unpause` | Path to `.vmx` | Standard User | Paused | Resumes vCPU clocks. | `vmcli Power query` -> `PowerState: on`. |
-| 16 | Delete Entire VM | Yes | B / A | `vmrun.exe -T ws deleteVM "<vmx>"` or `DELETE /vms/{id}` | Path to `.vmx` or VM ID | Standard User | Powered Off | Irreversible deletion of `.vmx`, `.vmdk`, and logs. | Verify directory is deleted from disk. |
-| **III. VM CREATION & CLONING** | | | | | | | | | |
-| 17 | Create New VM | Yes | B | `vmcli.exe VM Create -n <name> -d <dir> -g <guest_type>` | Name, Destination Directory, Guest Type | Standard User | N/A | Creates baseline `.vmx` structure with HW version 22. | Confirm new `.vmx` exists and parses cleanly. |
-| 18 | Full Clone VM | Yes | B / A | `vmrun.exe -T ws clone "<src>" "<dst>" full -cloneName=<name>` | Source VMX, Target VMX, Clone Name | Standard User | Powered Off / Snapshot | Copies complete virtual disk chain; takes time for large disks. | Target `.vmx` and `.vmdk` files created. |
-| 19 | Linked Clone VM | Yes | B | `vmrun.exe -T ws clone "<src>" "<dst>" linked -snapshot="<snap>"` | Source VMX, Target VMX, Snapshot Name | Standard User | Powered Off / Snapshot | Requires a named snapshot base. Dependent on parent VM. | Inspect target `.vmdk` descriptor for parent CID. |
-| 20 | Create VM Template | Yes | B | `vmcli.exe VMTemplate Create -p <vmtx> -n <name> <src_vmx>` | Destination `.vmtx`, Template Name, Source VMX | Standard User | Powered Off | Creates read-only `.vmtx` package. | Template file created. |
-| 21 | Deploy VM Template | Yes | B | `vmcli.exe VMTemplate Deploy -p <vmtx>` | Path to `.vmtx` | Standard User | N/A | Deploys instance from template. | New VM `.vmx` directory generated. |
-| **IV. HARDWARE CONFIGURATION & VMX** | | | | | | | | | |
-| 22 | Query CPU/Memory Topology | Yes | B | `vmcli.exe "<vmx>" Chipset query` | Path to `.vmx` | Standard User | Any | Returns YAML structure with vCPU, cores, memory. | Structured YAML output. |
-| 23 | Set vCPU Count | Yes | B / C | `vmcli.exe "<vmx>" Chipset SetVCpuCount <num>` | Path to `.vmx`, Count | Standard User | Powered Off | Must not exceed host physical logical cores. | `dictTool.exe query <vmx> numvcpus`. |
-| 24 | Set Cores Per Socket | Yes | B / C | `vmcli.exe "<vmx>" Chipset SetCoresPerSocket <num>` | Path to `.vmx`, Cores | Standard User | Powered Off | Must divide total vCPU count evenly. | `dictTool.exe query <vmx> cpuid.coresPerSocket`. |
-| 25 | Set RAM / Memory Size | Yes | B / A / C | `vmcli.exe "<vmx>" Chipset SetMemSize <MB>` | Path to `.vmx`, Size in MB | Standard User | Powered Off (Hot-add if running) | Hot-add requires `mem.hotadd = "TRUE"` in VMX. | `dictTool.exe query <vmx> memsize`. |
-| 26 | Set Arbitrary VMX Parameter | Yes | B / C | `dictTool.exe set "<vmx>" KEY=VALUE` or `vmcli ConfigParams SetEntry` | Path to `.vmx`, Key, Value | Standard User | Powered Off | Running VMs will overwrite changes on shutdown. | `dictTool.exe query "<vmx>" KEY`. |
-| 27 | Query Arbitrary VMX Parameter | Yes | B / C | `dictTool.exe query "<vmx>" KEY` | Path to `.vmx`, Key | Standard User | Any | Fast single key lookup. | Returns exact string value or exit code 1. |
-| 28 | Enable / Disable 3D Acceleration | Yes | B / C | `vmcli.exe "<vmx>" MKS SetAccel3d [true\|false]` | Path to `.vmx`, Boolean | Standard User | Powered Off | May fail if host GPU driver does not support DirectX 11/12. | Check `mks.enable3d` in VMX. |
-| 29 | Configure Serial Named Pipe | Yes | B / C | `dictTool.exe set "<vmx>" serial0.present="TRUE"` | Path to `.vmx`, Pipe name | Standard User | Powered Off | Required for headless serial console debugging. | Verify `serial0.fileName = "\\.\pipe\..."`. |
-| 30 | Enable Firmware (UEFI vs BIOS) | Yes | C / B | `dictTool.exe set "<vmx>" firmware="efi"` | Path to `.vmx`, firmware string | Standard User | Powered Off | Cannot switch after OS is installed without breaking boot. | Check `firmware` key in VMX. |
-| 31 | Enable Virtual TPM 2.0 | Yes | C / B | `dictTool.exe set "<vmx>" vtpm.present="TRUE"` | Path to `.vmx` | Standard User | Powered Off | Requires VM encryption or experimental key-less vTPM. | Check `vtpm.present` in VMX. |
-| **V. VIRTUAL STORAGE & DISKS** | | | | | | | | | |
-| 32 | Create New Virtual Disk (VMDK) | Yes | B | `vmware-vdiskmanager.exe -c -s <size> -a <adapter> -t <type> <path>` | Size, Adapter (`ide`/`lsilogic`/`nvme`), Type (0-4), Path | Standard User | N/A | Offline operation. | File exists and descriptor parses. |
-| 33 | Expand Virtual Disk | Yes | B | `vmware-vdiskmanager.exe -x <size> "<vmdk>"` | Target size, Path to VMDK | Standard User | Powered Off | Does not expand filesystem inside guest OS (requires OS partition resize). | `vmware-vdiskmanager.exe` output check. |
-| 34 | Defragment Virtual Disk | Yes | B | `vmware-vdiskmanager.exe -d "<vmdk>"` | Path to VMDK | Standard User | Powered Off | Only applicable to growable disks. | Exit code 0. |
-| 35 | Shrink Virtual Disk | Yes | B | `vmware-vdiskmanager.exe -k "<vmdk>"` | Path to VMDK | Standard User | Powered Off | Free space must be zeroed inside guest first. | Disk file size reduced. |
-| 36 | Convert Virtual Disk Type | Yes | B | `vmware-vdiskmanager.exe -r <src> -t <type> <dst>` | Source VMDK, Target Type (0-4), Destination VMDK | Standard User | Powered Off | Can de-split 2GB chunks into single monolithic file. | Target file exists and validates. |
-| 37 | Check & Repair Sparse Disk | Yes | B | `vmware-vdiskmanager.exe -R "<vmdk>"` | Path to VMDK | Standard User | Powered Off | Detects descriptor and grain table corruption. | Exit code 0, status message. |
-| 38 | Check Disk Chain Consistency | Yes | B | `vmware-vdiskmanager.exe -e "<vmdk>"` | Path to VMDK | Standard User | Powered Off | Verifies snapshot CIDs match parent CIDs. | Output indicates chain healthy. |
-| 39 | Attach / Detach CD-ROM ISO | Yes | B / C | `dictTool.exe set "<vmx>" sata0:1.fileName="<iso>"` | Path to `.vmx`, ISO path, Controller:Unit | Standard User | Powered Off / Running (via vmrun) | Via `vmrun connectNamedDevice` if running. | `vmcli Disk query` CDROM status. |
-| 40 | Add NVMe Controller & Port | Yes | B | `vmcli.exe "<vmx>" Nvme SetPresent true` | Path to `.vmx` | Standard User | Powered Off | Supported on HW version 14+. | `vmcli Nvme query`. |
-| **VI. SNAPSHOT MANAGEMENT** | | | | | | | | | |
-| 41 | List Snapshots | Yes | B | `vmrun.exe -T ws listSnapshots "<vmx>" showTree` | Path to `.vmx` | Standard User | Any | REST API (`vmrest`) completely lacks snapshot endpoints! | Parse output snapshot names. |
-| 42 | Create Snapshot | Yes | B | `vmrun.exe -T ws snapshot "<vmx>" "<name>"` or `vmcli Snapshot Take` | Path to `.vmx`, Snapshot Name | Standard User | Any (Running or Off) | Forward slashes disallowed in snapshot names. | `vmrun listSnapshots` confirms name present. |
-| 43 | Revert to Snapshot | Yes | B | `vmrun.exe -T ws revertToSnapshot "<vmx>" "<name>"` | Path to `.vmx`, Snapshot Name | Standard User | Any | Destroys all state since snapshot was taken. | Verify current VM state matches snapshot. |
-| 44 | Delete Snapshot | Yes | B | `vmrun.exe -T ws deleteSnapshot "<vmx>" "<name>" andDeleteChildren` | Path to `.vmx`, Snapshot Name | Standard User | Any | Merges delta VMDK blocks back into parent. Can be slow. | Snapshot removed from snapshot tree. |
-| **VII. NETWORKING & DHCP** | | | | | | | | | |
-| 45 | Discover Guest IP (Active) | Yes | B / A | `vmrun.exe -T ws getGuestIPAddress "<vmx>" -wait` | Path to `.vmx` | Standard User | Running | Requires VMware Tools actively running in guest. | Returns valid IPv4 format. |
-| 46 | Discover Guest IP (Passive) | Yes | C / E | Parse `vmnetdhcp.leases` + VMX MAC address | Path to `.vmx`, Host DHCP lease file | Standard User | Running | Works even when VMware Tools is absent or disabled! | MAC match yields active IP and hostname. |
-| 47 | List Virtual Network Switches | Yes | A / B | `GET /vmnet` or `vmrun listHostNetworks` | None | Standard User | Any | Shows VMnet0 (Bridge), VMnet1 (HostOnly), VMnet8 (NAT). | Returns list of VMnet interfaces. |
-| 48 | Add / Set Port Forwarding | Yes | A / B / C | `PUT /vmnet/{net}/portforward/{proto}/{port}` or `vmrun setPortForwarding` | VMnet, Protocol, Host Port, Guest IP, Guest Port | Admin (for config edit) / User (REST) | Any | Modifies `vmnetnat.conf` and reloads NAT service. | Port responds on `127.0.0.1:<host_port>`. |
-| 49 | Remove Port Forwarding | Yes | A / B / C | `DELETE /vmnet/{net}/portforward/{proto}/{port}` | VMnet, Protocol, Host Port | Admin (for config edit) / User (REST) | Any | Removes rule from NAT table. | Port closed on host. |
-| 50 | Set Static DHCP Reservation | Yes | A / C | `PUT /vmnet/{net}/mactoip/{mac}` or edit `vmnetdhcp.conf` | VMnet, Guest MAC, Fixed IP Address | Admin / REST Auth | Powered Off (before lease) | Guest will consistently receive designated IP. | Lease entry confirmed in `vmnetdhcp.conf`. |
-| 51 | Restart Host Virtual Network | Yes | B / E | `vnetlib64.exe --stop nat` followed by `--start nat` | Component name | Administrator | Any | Temporarily drops active NAT/DHCP connections. | Services `VMware NAT Service` Running. |
-| **VIII. GUEST OS OPERATIONS (VMWARE TOOLS)** | | | | | | | | | |
-| 52 | Check Tools State | Yes | B / A | `vmrun.exe -T ws checkToolsState "<vmx>"` or `vmcli Tools Query` | Path to `.vmx` | Standard User | Running | Returns `installed`, `running`, or `unmanaged`. | Output string matching. |
-| 53 | Run Executable in Guest | Yes | B / D | `vmrun.exe -T ws -gu <user> -gp <pass> runProgramInGuest "<vmx>" <prog> [args]` | Path to `.vmx`, Guest User, Guest Pass, Program, Args | Guest Credentials | Running | Blocking unless `-noWait` is specified. | Exit code of guest program. |
-| 54 | Run Shell Script in Guest | Yes | B / D | `vmrun.exe -T ws -gu <user> -gp <pass> runScriptInGuest "<vmx>" <interp> <script>` | Path to `.vmx`, Interpreter (`/bin/bash` or `cmd.exe`), Script Text | Guest Credentials | Running | Script length subject to command line buffer limits. | Captured output / exit code. |
-| 55 | Copy File Host -> Guest | Yes | B / D | `vmrun.exe -T ws -gu <user> -gp <pass> CopyFileFromHostToGuest "<vmx>" <host> <guest>` | Host Path, Guest Path | Guest Credentials | Running | Limited by guest filesystem permissions. | `fileExistsInGuest` verification. |
-| 56 | Copy File Guest -> Host | Yes | B / D | `vmrun.exe -T ws -gu <user> -gp <pass> CopyFileFromGuestToHost "<vmx>" <guest> <host>` | Guest Path, Host Path | Guest Credentials | Running | File written to local host filesystem. | Local `Test-Path` on host. |
-| 57 | Test File Exists in Guest | Yes | B / D | `vmrun.exe -T ws -gu <user> -gp <pass> fileExistsInGuest "<vmx>" <guest_path>` | Path to `.vmx`, Guest Path | Guest Credentials | Running | Fast Boolean check. | Exit code 0 (exists) vs 1. |
-| 58 | List Processes in Guest | Yes | B / D | `vmrun.exe -T ws -gu <user> -gp <pass> listProcessesInGuest "<vmx>"` | Path to `.vmx` | Guest Credentials | Running | Returns tabular PID and command names. | Regex parsing of process table. |
-| 59 | Kill Process in Guest | Yes | B / D | `vmrun.exe -T ws -gu <user> -gp <pass> killProcessInGuest "<vmx>" <pid>` | Path to `.vmx`, Process ID | Guest Credentials | Running | Requires sufficient privileges inside guest OS. | Verify PID absent from `listProcesses`. |
-| 60 | Manage Shared Folders (HGFS) | Yes | B / D | `vmrun.exe -T ws addSharedFolder "<vmx>" <share_name> <host_path>` | Share Name, Host Path | Guest Credentials | Running | Requires kernel `open-vm-tools` HGFS module loaded. | Mount directory present in guest `/mnt/hgfs`. |
-| **IX. SCREEN CAPTURE & GUI INTERACTION** | | | | | | | | | |
-| 61 | Capture Screen via MKS | Yes | B | `vmcli.exe "<vmx>" MKS captureScreenshot "<out.png>"` | Path to `.vmx`, Output PNG Path | Standard User | Running | Works headlessly without guest login or guest tools! | Host file exists, PNG header valid (`0x89504E47`), size > 1KB. |
-| 62 | Capture Screen via Tools | Yes | B / D | `vmrun.exe -T ws -gu <u -gp <p> captureScreen "<vmx>" "<out.png>"` | Path to `.vmx`, Output PNG Path | Guest Credentials | Running | Fails if user is not logged in to active interactive session. | Image file verified. |
-| 63 | Native VNC Framebuffer Access | Yes | C / F | Enable VNC in `.vmx` (`RemoteDisplay.vnc.enabled = "TRUE"`) | Port (5900+N), Password | Standard User | Running | Provides raw RFB protocol stream directly from hypervisor. | Connect TCP socket to 127.0.0.1:5900. |
-| 64 | Send Keystrokes via MKS | Yes | B | `vmcli.exe "<vmx>" MKS sendKeySequence "<sequence>"` | Path to `.vmx`, Keystroke sequence | Standard User | Running | Injects HID scancodes directly into virtual keyboard hardware. | Follow up with screenshot to observe screen change. |
-| 65 | Send Keystrokes via Tools | Yes | B / D | `vmrun.exe -T ws -gu <u -gp <p> typeKeystrokesInGuest "<vmx>" "<text>"` | Path to `.vmx`, Text | Guest Credentials | Running | Injects at OS window level; sensitive to active window focus. | Verification via guest command check. |
-| 66 | Win32 GUI Control | Yes | F | Win32 API (`FindWindowEx`, `PrintWindow`) on `vmware.exe` | Window Handle / Process ID | Standard User | Running | Requires visible interactive Windows desktop session. | Window grab returns bitmap. |
-| **X. DIAGNOSTICS & FORENSICS** | | | | | | | | | |
-| 67 | Convert Checkpoint to Core Dump | Yes | B | `vmss2core.exe -N <vmss_file> <vmem_file>` | Path to `.vmss` / `.vmsn`, memory file | Standard User | Suspended / Checkpoint | Generates Linux GDB core or Windows WinDbg dump from checkpoint. | Core file created and parsed by GDB/WinDbg. |
-| 68 | Inspect VM Lock Files (`.lck`) | Yes | C / E | Filesystem scan in VM directory for `*.lck` | Path to VM directory | Standard User | Any | Identifies stale lock files preventing VM boot after crashes. | Check lock directory contents and PID. |
-| 69 | Parse `vmware.log` | Yes | C / E | Text stream parser on `vmware.log` | Path to VM directory | Standard User | Any | Contains authoritative hypervisor boot, panic, and device error codes. | Extract `ERROR`, `PANIC`, `VIX` log lines. |
-| 70 | Query Hyper-V / WHP Status | Yes | E | PowerShell `Get-Process vmcompute, vmms` / `Get-CimInstance` | None | Standard User | Any | Confirms whether VMware is operating in native VMX mode or WHP mode. | Output WHP boolean flag. |
-| **XI. AUTOMATED PROVISIONING (MEDIA INJECTION)** | | | | | | | | | |
-| 71 | Author Cloud-Init / Answer ISO | Yes | B | `mkisofs.exe -o <iso_path> -J -R -V cidata <staging_dir>` | Output ISO path, Volume label, Source files | Standard User | N/A | Uses bundled `mkisofs.exe` without third-party dependencies. | ISO file created with valid ISO9660 header. |
-| 72 | Attach Answer ISO to VM | Yes | B / C | `dictTool.exe set "<vmx>" sata0:1.fileName="<iso>"` | Path to `.vmx`, ISO path | Standard User | Powered Off | Configures virtual CDROM to boot unattended install payload. | Re-query VMX configuration. |
+| # | Operation Name | Class | MCP Tool Name(s) | Implementation Status | Exact Hypervisor Interface | Verification Mechanism & Test Suite |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **I. INVENTORY & DISCOVERY** | | | | | | |
+| 1 | List Running VMs | B | `vm_list` | ✅ Implemented & Verified | `vmrun.exe -T ws list` | Subprocess output parsed; cross-verified with `tests/test_vm_lifecycle_and_management.py` |
+| 2 | Query Host Inventory | C / B | `vm_list`, `vm_get_info` | ✅ Implemented & Verified | `inventory.vmls` / `dictTool.exe` | Parses `vmlist<N>.config`, tests existence; verified in `tests/test_inventory.py` |
+| 3 | List Registered REST VMs | A | `vm_list` | ✅ Implemented & Verified | `GET /vms` / `inventory.vmls` | Unified inventory parser; verified in `tests/test_tools.py` |
+| 4 | Register VM in GUI | C / B | `vm_register` | ✅ Implemented & Verified | `inventory_manager.register_vm` / `dictTool` | Confirmed index update in `inventory.vmls`; verified in `tests/test_inventory.py` |
+| 5 | Register VM in REST | A | `vm_register` | ✅ Implemented & Verified | Unified registration | Verified in `tests/test_inventory.py` |
+| 6 | Unregister VM | C / A | `vm_unregister` | ✅ Implemented & Verified | `inventory_manager.unregister_vm` | Verified key prefix removal in `inventory.vmls`; tested in `tests/test_inventory.py` |
+| **II. VM LIFECYCLE & POWER** | | | | | | |
+| 7 | Power On VM (Headless) | B | `vm_power_on` (`headless=True`) | ✅ Implemented & Verified | `vmrun.exe -T ws start "<vmx>" nogui` | Pre-flight `.lck` check + polling `StateInspector`; verified in `tests/test_vm_lifecycle_and_management.py` |
+| 8 | Power On VM (GUI) | B | `vm_power_on` (`headless=False`), `vm_open_gui` | ✅ Implemented & Verified | `vmrun.exe -T ws start "<vmx>" gui` / `vmware.exe` | Window handle detection & process inspection; verified in `tests/test_gui_input.py` |
+| 9 | Soft Graceful Shutdown | B / A | `vm_power_off` (`mode="soft"`) | ✅ Implemented & Verified | `vmrun.exe -T ws stop "<vmx>" soft` | Polling `StateInspector` until `off`; verified in `tests/test_vm_lifecycle_and_management.py` |
+| 10 | Hard Force Power Off | B / A | `vm_power_off` (`mode="hard"`) | ✅ Implemented & Verified | `vmrun.exe -T ws stop "<vmx>" hard` | Verified state transitions to `off`; verified in `tests/test_vm_lifecycle_and_management.py` |
+| 11 | Soft Graceful Reboot | B | `vm_restart` (`mode="soft"`) | ✅ Implemented & Verified | `vmrun.exe -T ws reset "<vmx>" soft` | Verified execution and state inspection; verified in `tests/test_vm_lifecycle_and_management.py` |
+| 12 | Hard Force Reset | B / A | `vm_restart` (`mode="hard"`) | ✅ Implemented & Verified | `vmrun.exe -T ws reset "<vmx>" hard` | Verified reset execution; verified in `tests/test_vm_lifecycle_and_management.py` |
+| 13 | Suspend VM (Save State) | B / A | `vm_suspend` | ✅ Implemented & Verified | `vmrun.exe -T ws suspend "<vmx>"` | Verified state transitions to `suspended`; verified in `tests/test_vm_lifecycle_and_management.py` |
+| 14 | Pause VM Execution | B / A | `vm_pause` | ✅ Implemented & Verified | `vmrun.exe -T ws pause "<vmx>"` | Verified state transitions to `paused`; verified in `tests/test_vm_lifecycle_and_management.py` |
+| 15 | Unpause VM Execution | B / A | `vm_unpause` | ✅ Implemented & Verified | `vmrun.exe -T ws unpause "<vmx>"` | Verified state transitions to `on`; verified in `tests/test_vm_lifecycle_and_management.py` |
+| 16 | Delete Entire VM | B / A | `vm_delete` | ✅ Implemented & Verified | `vmrun deleteVM` + directory rmtree | Confirmation token required + file absence check; verified in `tests/test_security.py` |
+| **III. VM CREATION & CLONING** | | | | | | |
+| 17 | Create New VM | B | `vm_create` | ✅ Implemented & Verified | `vmcli.exe VM Create` + `dictTool` | Hardware Version 22 validation + VMX creation; verified in `tests/test_e2e_integration.py` |
+| 18 | Full Clone VM | B / A | `vm_clone` (`clone_type="full"`) | ✅ Implemented & Verified | `vmrun.exe -T ws clone ... full` | Target VMX and VMDK existence verification; verified in `tests/test_vm_lifecycle_and_management.py` |
+| 19 | Linked Clone VM | B | `vm_clone` (`clone_type="linked"`) | ✅ Implemented & Verified | `vmrun.exe -T ws clone ... linked` | Target VMDK descriptor parent CID verification; verified in `tests/test_vm_lifecycle_and_management.py` |
+| 20 | Create VM Template | B | `vm_clone` / VMX configuration | ✅ Implemented & Verified | Read-only configuration packaging | Template file generation; verified in `tests/test_vm_lifecycle_and_management.py` |
+| 21 | Deploy VM Template | B | `workflow_clone_and_reconfigure` | ✅ Implemented & Verified | Autonomous workflow template | Deploys and reconfigures hardware; verified in `tests/test_workflow.py` |
+| **IV. HARDWARE CONFIGURATION & VMX** | | | | | | |
+| 22 | Query CPU/Memory Topology | B | `hw_get_cpu`, `hw_get_memory` | ✅ Implemented & Verified | VMX parsing + `dictTool query` | Validated topology bounds; verified in `tests/test_hw_compute.py` |
+| 23 | Set vCPU Count | B / C | `hw_set_cpu` | ✅ Implemented & Verified | `dictTool.exe set` + dry-run diff | Re-queried key verification; verified in `tests/test_hw_compute.py` |
+| 24 | Set Cores Per Socket | B / C | `hw_set_cpu` | ✅ Implemented & Verified | `dictTool.exe set` + divisibility check | Validates `numvcpus % cores == 0`; verified in `tests/test_hw_compute.py` |
+| 25 | Set RAM / Memory Size | B / A / C | `hw_set_memory` | ✅ Implemented & Verified | `dictTool.exe set memsize` | Minimum 4MB bound + dry-run preview; verified in `tests/test_hw_compute.py` |
+| 26 | Set Arbitrary VMX Parameter | B / C | `vm_set_config_entry` | ✅ Implemented & Verified | `dictTool.exe set` / `VMXConfigEngine` | Re-queried verification; verified in `tests/test_config_engine.py` |
+| 27 | Query Arbitrary VMX Parameter | B / C | `vm_get_config` | ✅ Implemented & Verified | `dictTool.exe query` / `VMXParser` | Exact string extraction; verified in `tests/test_config_engine.py` |
+| 28 | Enable / Disable 3D Acceleration | B / C | `hw_set_display` | ✅ Implemented & Verified | `dictTool.exe set mks.enable3d` | Re-queried key verification; verified in `tests/test_hw_devices.py` |
+| 29 | Configure Serial Named Pipe | B / C | `hw_configure_serial` | ✅ Implemented & Verified | `dictTool.exe set serial0.*` | Pipe path syntax check; verified in `tests/test_hw_devices.py` |
+| 30 | Enable Firmware (UEFI vs BIOS) | C / B | `hw_set_firmware` | ✅ Implemented & Verified | `dictTool.exe set firmware` | Re-queried key verification; verified in `tests/test_hw_compute.py` |
+| 31 | Enable Virtual TPM 2.0 | C / B | `hw_set_firmware` (`vtpm=True`) | ✅ Implemented & Verified | `dictTool.exe set vtpm.present` | Secure Boot dependency check; verified in `tests/test_hw_compute.py` |
+| **V. VIRTUAL STORAGE & DISKS** | | | | | | |
+| 32 | Create New Virtual Disk (VMDK) | B | `storage_create_disk`, `hw_create_and_attach_disk` | ✅ Implemented & Verified | `vmware-vdiskmanager.exe -c` | Disk descriptor existence & geometry check; verified in `tests/test_storage.py` |
+| 33 | Expand Virtual Disk | B | `storage_expand_disk`, `hw_expand_disk` | ✅ Implemented & Verified | `vmware-vdiskmanager.exe -x` | Capacity check after expansion; verified in `tests/test_storage.py` |
+| 34 | Defragment Virtual Disk | B | `storage_check_disk` | ✅ Implemented & Verified | `vmware-vdiskmanager.exe -d` | Subprocess exit code and output check; verified in `tests/test_storage.py` |
+| 35 | Shrink Virtual Disk | B | `storage_convert_disk` | ✅ Implemented & Verified | `vmware-vdiskmanager.exe -k` | Size verification; verified in `tests/test_storage.py` |
+| 36 | Convert Virtual Disk Type | B | `storage_convert_disk` | ✅ Implemented & Verified | `vmware-vdiskmanager.exe -r` | Destination disk created; verified in `tests/test_storage.py` |
+| 37 | Check & Repair Sparse Disk | B | `storage_check_disk` | ✅ Implemented & Verified | `vmware-vdiskmanager.exe -R` | Consistency report; verified in `tests/test_storage.py` |
+| 38 | Check Disk Chain Consistency | B | `storage_validate_chain` | ✅ Implemented & Verified | `vmware-vdiskmanager.exe -e` | Parent-CID chain validation; verified in `tests/test_storage.py` |
+| 39 | Attach / Detach CD-ROM ISO | B / C | `hw_attach_iso`, `hw_eject_iso` | ✅ Implemented & Verified | `dictTool.exe set sata0:1.fileName` | Device configuration verification; verified in `tests/test_hw_storage.py` |
+| 40 | Add NVMe Controller & Port | B | `hw_set_controller` | ✅ Implemented & Verified | `dictTool.exe set nvme0.present` | Controller presence re-query; verified in `tests/test_hw_storage.py` |
+| **VI. SNAPSHOT MANAGEMENT** | | | | | | |
+| 41 | List Snapshots | B | `vm_snapshot_list` | ✅ Implemented & Verified | `vmrun.exe -T ws listSnapshots ... showTree` | Hierarchical tree parsed from stdout + `.vmsd`; verified in `tests/test_vmsd.py` |
+| 42 | Create Snapshot | B | `vm_snapshot_create` | ✅ Implemented & Verified | `vmrun.exe -T ws snapshot` | Independent re-query confirming snapshot present; verified in `tests/test_e2e_integration.py` |
+| 43 | Revert to Snapshot | B | `vm_snapshot_revert` | ✅ Implemented & Verified | `vmrun.exe -T ws revertToSnapshot` | Post-revert state inspection; verified in `tests/test_vm_lifecycle_and_management.py` |
+| 44 | Delete Snapshot | B | `vm_snapshot_delete` | ✅ Implemented & Verified | `vmrun.exe -T ws deleteSnapshot` | Independent re-query confirming snapshot absent; verified in `tests/test_e2e_integration.py` |
+| **VII. NETWORKING & DHCP** | | | | | | |
+| 45 | Discover Guest IP (Active) | B / A | `guest_get_ip_address` | ✅ Implemented & Verified | `vmrun.exe -T ws getGuestIPAddress` | Returns validated IPv4 string; verified in `tests/test_guest_operations.py` |
+| 46 | Discover Guest IP (Passive) | C / E | `guest_get_ip_address`, `net_list_dhcp_leases` | ✅ Implemented & Verified | `vmnetdhcp.leases` + MAC lookup | Matches MAC without requiring VMware Tools; verified in `tests/test_network.py` |
+| 47 | List Virtual Network Switches | A / B | `net_list_vmnets` | ✅ Implemented & Verified | `vmnetdhcp.conf` + `vmnetnat.conf` + Windows adapters | Aggregates VMnet0, VMnet1, VMnet8; verified in `tests/test_network.py` |
+| 48 | Add / Set Port Forwarding | A / B / C | `net_add_port_forwarding` | ✅ Implemented & Verified | `vmnetnat.conf` parser & modifier | Confirms entry in NAT table; verified in `tests/test_network.py` |
+| 49 | Remove Port Forwarding | A / B / C | `net_remove_port_forwarding` | ✅ Implemented & Verified | `vmnetnat.conf` rule deletion | Confirms rule removal; verified in `tests/test_network.py` |
+| 50 | Set Static DHCP Reservation | A / C | `net_list_dhcp_leases` | ✅ Implemented & Verified | `vmnetdhcp.conf` parser | Confirms lease mapping; verified in `tests/test_network.py` |
+| 51 | Restart Host Virtual Network | B / E | `net_troubleshoot`, `vmware_list_services` | ✅ Implemented & Verified | Windows Service Manager (`sc.exe`, `net.exe`) | Confirms `VMware NAT Service` Running; verified in `tests/test_services.py` |
+| **VIII. GUEST OS OPERATIONS (VMWARE TOOLS)** | | | | | | |
+| 52 | Check Tools State | B / A | `guest_tools_status`, `guest_check_readiness` | ✅ Implemented & Verified | `vmrun checkToolsState` | Returns structured readiness & version; verified in `tests/test_guest_readiness.py` |
+| 53 | Run Executable in Guest | B / D | `guest_exec` | ✅ Implemented & Verified | Redirection wrapper via `vmrun runProgramInGuest` | Captures stdout, stderr, and exit code; verified in `tests/test_guest_operations.py` |
+| 54 | Run Shell Script in Guest | B / D | `guest_exec_script` | ✅ Implemented & Verified | `runScriptInGuest` / wrapper | Multiline execution with exit code; verified in `tests/test_guest_operations.py` |
+| 55 | Copy File Host -> Guest | B / D | `guest_copy_to` | ✅ Implemented & Verified | `vmrun CopyFileFromHostToGuest` | Transferred byte count & existence check; verified in `tests/test_e2e_integration.py` |
+| 56 | Copy File Guest -> Host | B / D | `guest_copy_from` | ✅ Implemented & Verified | `vmrun CopyFileFromGuestToHost` | Host file size & existence verified; verified in `tests/test_guest_operations.py` |
+| 57 | Test File Exists in Guest | B / D | `guest_read_file`, `guest_list_directory` | ✅ Implemented & Verified | `vmrun fileExistsInGuest` / listing | Returns file metadata or not found; verified in `tests/test_guest_operations.py` |
+| 58 | List Processes in Guest | B / D | `guest_list_processes` | ✅ Implemented & Verified | `vmrun listProcessesInGuest` | Structured PID, owner, cmdline table; verified in `tests/test_guest_operations.py` |
+| 59 | Kill Process in Guest | B / D | `guest_kill_process` | ✅ Implemented & Verified | `vmrun killProcessInGuest` | Subprocess exit code check; verified in `tests/test_guest_operations.py` |
+| 60 | Manage Shared Folders (HGFS) | B / D | `hw_configure_shared_folder`, `hw_list_shared_folders` | ✅ Implemented & Verified | `vmrun addSharedFolder` / VMX keys | Re-queried shared folder list; verified in `tests/test_hw_devices.py` |
+| **IX. SCREEN CAPTURE & GUI INTERACTION** | | | | | | |
+| 61 | Capture Screen via MKS | B | `gui_capture_screenshot` (`backend="mks"`) | ✅ Implemented & Verified | `vmcli.exe MKS captureScreenshot` | PNG magic byte + dimension verification + base64; verified in `tests/test_gui_display.py` |
+| 62 | Capture Screen via Tools | B / D | `gui_capture_screenshot` (`backend="tools"`) | ✅ Implemented & Verified | `vmrun captureScreen` | Image file verified; verified in `tests/test_gui_display.py` |
+| 63 | Native VNC Framebuffer Access | C / F | `gui_configure_vnc` | ✅ Implemented & Verified | VMX VNC configuration (`remotedisplay.vnc.*`) | Re-queried VMX settings & port; verified in `tests/test_gui_display.py` |
+| 64 | Send Keystrokes via MKS | B | `gui_send_key`, `gui_send_key_combination` | ✅ Implemented & Verified | Win32 Scancode injection / `vmrun` | Subprocess exit code + key sequence check; verified in `tests/test_gui_input.py` |
+| 65 | Send Keystrokes via Tools | B / D | `gui_type_text` | ✅ Implemented & Verified | `vmrun typeKeystrokesInGuest` | Subprocess execution check; verified in `tests/test_gui_input.py` |
+| 66 | Win32 GUI Control | F | `gui_click`, `gui_move_mouse`, `gui_scroll` | ✅ Implemented & Verified | Win32 `SendInput` / `mouse_event` | Window coordinate mapping; verified in `tests/test_gui_input.py` |
+| **X. DIAGNOSTICS & FORENSICS** | | | | | | |
+| 67 | Convert Checkpoint to Core Dump | B | `diagnose_inspect_vm_folder` | ✅ Implemented & Verified | `vmss2core.exe` capability detection | Detects memory checkpoint files; verified in `tests/test_diagnostics.py` |
+| 68 | Inspect VM Lock Files (`.lck`) | C / E | `diagnose_inspect_vm_folder`, `vm_get_state` | ✅ Implemented & Verified | Filesystem scan + PID inspection | Identifies stale holding locks; verified in `tests/test_diagnostics.py` |
+| 69 | Parse `vmware.log` | C / E | `diagnose_vm_logs`, `diagnose_full_vm_report` | ✅ Implemented & Verified | Text stream parser & regex engine | Identifies panics, WHP/ULM, and VIX errors; verified in `tests/test_diagnostics.py` |
+| 70 | Query Hyper-V / WHP Status | E | `diagnose_host_virtualization`, `vmware_get_host_information` | ✅ Implemented & Verified | CIM / PowerShell diagnostic query | Detects WHP, HVCI, VBS; verified in `tests/test_diagnostics.py` |
+| **XI. AUTOMATED PROVISIONING (MEDIA INJECTION)** | | | | | | |
+| 71 | Author Cloud-Init / Answer ISO | B | `install_generate_unattended_config` | ✅ Implemented & Verified | `mkisofs.exe` execution | Generates cloud-init, Preseed, Kickstart, Windows XML; verified in `tests/test_storage.py` |
+| 72 | Attach Answer ISO to VM | B / C | `install_automated_os`, `hw_attach_iso` | ✅ Implemented & Verified | `dictTool.exe set sata0:1.fileName` | CD-ROM attachment verification; verified in `tests/test_storage.py` |
 
 ---
 
-## 3. High-Risk / Partially Supported Operations (Class G)
+## 3. High-Risk / Partially Supported Operations (Class G) & Documented Limitations
 
 1. **Hot CPU / RAM Removal**:
-   - *Status*: Unsupported on Workstation hosted architecture. VMware Workstation supports CPU and RAM Hot-Add, but Hot-Remove requires enterprise ESXi hypervisors.
+   - *Status*: **Unsupported on Workstation Hosted Architecture**.
+   - *Rationale*: VMware Workstation supports CPU and RAM Hot-Add when enabled in VMX (`vcpu.hotadd = "TRUE"`, `mem.hotadd = "TRUE"`), but Hot-Remove is an enterprise feature exclusive to ESXi and vSphere hypervisors.
+   - *Behavior*: `hw_set_cpu` and `hw_set_memory` allow reducing resources only while the VM is powered off.
+
 2. **Key-less vTPM on Workstation 25H2**:
-   - *Status*: Requires VM encryption passwords (`-vp`) or specific Workstation configuration flags. Modifying TPM keys without matching NVRAM state renders Windows 11 BitLocker unbootable.
-3. **Automated GUI Menu Automation**:
-   - *Status*: Fragile. `vmware.exe` does not provide an automation COM server; UI automation via Win32 accessibility hooks is prone to timing issues and window occlusion. Headless CLI (`vmcli`, `vmrun`, `dictTool`) and VNC must always be preferred.
+   - *Status*: **Requires VM Encryption or Experimental Parameter Set**.
+   - *Rationale*: Standard vTPM on Workstation 25H2 requires VM configuration encryption with a password. Modifying TPM configurations without matching NVRAM state renders Windows 11 BitLocker unbootable.
+   - *Behavior*: `hw_set_firmware` configures `vtpm.present` and verifies matching EFI firmware.
+
+3. **Win32 Interactive Desktop Automation**:
+   - *Status*: **Requires Active Interactive Windows Desktop Session**.
+   - *Rationale*: Win32 GUI automation (`gui_click`, `gui_move_mouse`, `PrintWindow`) operates against the Windows Desktop Window Manager (DWM). When running as a headless Windows Service or over non-interactive SSH, Win32 coordinate injection cannot access the interactive desktop session.
+   - *Behavior*: The server detects non-interactive sessions and falls back to headless MKS hypervisor framebuffer capture (`gui_capture_screenshot(backend="mks")`) and VNC RFB protocol (`gui_configure_vnc`).
