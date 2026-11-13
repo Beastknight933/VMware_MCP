@@ -19,12 +19,34 @@ class DHCPManager:
     """Inspects and parses VMware DHCP server configurations and active leases."""
 
     @classmethod
+    def get_default_lease_file(cls) -> Path:
+        """Resolve DHCP leases file across Windows and Linux."""
+        from vmware_mcp.hypervisor import get_hypervisor_adapter
+        hyp_path = get_hypervisor_adapter().get_dhcp_leases_path()
+        if hyp_path.is_file():
+            return hyp_path
+        if DEFAULT_VMNETDHCP_LEASES.is_file():
+            return DEFAULT_VMNETDHCP_LEASES
+        return hyp_path
+
+    @classmethod
+    def get_default_conf_file(cls) -> Path:
+        """Resolve DHCP config file across Windows and Linux."""
+        from vmware_mcp.hypervisor import get_hypervisor_adapter
+        hyp_path = get_hypervisor_adapter().get_dhcp_conf_path()
+        if hyp_path.is_file():
+            return hyp_path
+        if DEFAULT_VMNETDHCP_CONF.is_file():
+            return DEFAULT_VMNETDHCP_CONF
+        return hyp_path
+
+    @classmethod
     def parse_leases(cls, lease_file: Optional[Path] = None) -> List[DHCPLeaseInfo]:
         """
         Parse all leases from vmnetdhcp.leases.
         Resolves duplicate IP leases by keeping the most recent valid lease.
         """
-        path = lease_file or DEFAULT_VMNETDHCP_LEASES
+        path = lease_file or cls.get_default_lease_file()
         if not path.is_file():
             logger.debug(f"DHCP lease file does not exist: {path}")
             return []
@@ -96,7 +118,7 @@ class DHCPManager:
         Parse subnets and address ranges assigned to virtual networks in vmnetdhcp.conf.
         Returns a dict keyed by segment or subnet, e.g. {'1': {'subnet': '192.168.20.0', ...}}.
         """
-        path = conf_file or DEFAULT_VMNETDHCP_CONF
+        path = conf_file or cls.get_default_conf_file()
         if not path.is_file():
             return {}
 

@@ -212,17 +212,17 @@ class VMwareUnsupportedCapabilityError(VMwareMCPError):
         deployment_mode: str = "docker",
         details: Optional[Dict[str, Any]] = None,
         remediation: Optional[str] = None,
+        message: Optional[str] = None,
     ):
         det = details or {}
         det.update({"capability": capability, "deployment_mode": deployment_mode})
         super().__init__(
-            message=f"Capability '{capability}' is unsupported in {deployment_mode} mode without an active Windows Host Bridge.",
+            message=message or f"Capability '{capability}' is unsupported in {deployment_mode} mode without an active Windows Host Bridge.",
             code="ERR_UNSUPPORTED_CAPABILITY",
             category="CAPABILITY",
             details=det,
             remediation=remediation or (
-                "Launch the Windows Host Bridge in an interactive Windows desktop user session "
-                "(`python -m vmware_mcp.bridge`) and provide the pairing token via VMWARE_MCP_BRIDGE_TOKEN."
+                "Ensure required graphical environment and automation tools are available on the host."
             ),
         )
 

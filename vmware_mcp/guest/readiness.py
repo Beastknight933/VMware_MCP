@@ -87,7 +87,7 @@ class GuestReadinessChecker:
 
         if state.power_state == "on":
             env = EnvironmentDetector.detect()
-            vmrun_bin = env.binaries.get("vmrun.exe")
+            vmrun_bin = env.binaries.get("vmrun.exe") or env.binaries.get("vmrun")
             if vmrun_bin and vmrun_bin.exists:
                 cmd = [str(vmrun_bin.path), "-T", "ws", "checkToolsState", str(norm_vmx)]
                 res = await process_runner.run(cmd, timeout_seconds=10)

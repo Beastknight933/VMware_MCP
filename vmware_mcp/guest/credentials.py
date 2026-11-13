@@ -42,10 +42,21 @@ class CredentialVault:
 
     @classmethod
     def _init_cipher(cls) -> Fernet:
-        """Initialize or retrieve the Fernet cipher using host entropy."""
+        """Initialize or retrieve the Fernet cipher using host entropy across Windows and Linux."""
         if cls._cipher is None:
-            # Derive deterministic key from machine GUID and user environment to avoid external keyfiles
-            seed = os.environ.get("COMPUTERNAME", "VMWARE_HOST") + os.environ.get("USERNAME", "USER") + "VMWARE_MCP_GUEST_SALT"
+            import getpass
+            import socket
+            machine_id = ""
+            for mid_path in [Path("/etc/machine-id"), Path("/var/lib/dbus/machine-id")]:
+                if mid_path.is_file():
+                    try:
+                        machine_id = mid_path.read_text().strip()
+                        break
+                    except Exception:
+                        pass
+            host_name = os.environ.get("COMPUTERNAME") or os.environ.get("HOSTNAME") or socket.gethostname()
+            user_name = os.environ.get("USERNAME") or os.environ.get("USER") or os.environ.get("LOGNAME") or getpass.getuser()
+            seed = f"{machine_id}_{host_name}_{user_name}_VMWARE_MCP_GUEST_SALT"
             key_bytes = hashlib.sha256(seed.encode("utf-8")).digest()
             fernet_key = base64.urlsafe_b64encode(key_bytes)
             cls._cipher = Fernet(fernet_key)

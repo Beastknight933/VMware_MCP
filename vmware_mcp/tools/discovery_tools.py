@@ -251,8 +251,9 @@ def register_discovery_tools(server: Any) -> None:
             running_vms: List[str] = []
 
             # Enumerate active VMs if vmrun is present
-            if env.install_path and env.capabilities.get("vmrun_available"):
-                vmrun_bin = env.install_path / "vmrun.exe"
+            if env.capabilities.get("vmrun_available"):
+                bin_info = env.binaries.get("vmrun.exe") or env.binaries.get("vmrun")
+                vmrun_bin = bin_info.path if bin_info and bin_info.exists else (env.install_path / "vmrun.exe" if env.install_path else Path("vmrun"))
                 try:
                     res = await process_runner.run([str(vmrun_bin), "-T", "ws", "list"], timeout=10.0)
                     if res.success:

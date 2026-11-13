@@ -20,7 +20,7 @@ class LifecycleEngine:
     @classmethod
     def _require_vmrun(cls) -> Path:
         env = EnvironmentDetector.detect()
-        bin_info = env.binaries.get("vmrun.exe")
+        bin_info = env.binaries.get("vmrun.exe") or env.binaries.get("vmrun")
         if not bin_info or not bin_info.exists:
             raise VMwareMCPError(
                 message="vmrun.exe is required for VM power operations but was not found.",

@@ -19,69 +19,13 @@ class VMnetDiscovery:
     @classmethod
     async def get_host_vmnet_adapters(cls) -> Dict[str, Dict[str, str]]:
         """
-        Query Windows host network adapters corresponding to VMware VMnet interfaces.
+        Query host network adapters corresponding to VMware VMnet interfaces.
+        Delegates to the active HostOSAdapter (PowerShell on Windows, iproute2 on Linux).
         Returns: { 'vmnet1': {'alias': '...', 'ip': '...', 'mac': '...'}, ... }
         """
-        cmd = [
-            "powershell",
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            "Get-NetAdapter | Where-Object { $_.Name -like '*VMnet*' -or $_.InterfaceDescription -like '*VMware*' } | "
-            "Select-Object Name, InterfaceAlias, MacAddress, Status | ConvertTo-Json -Compress",
-        ]
-        res = await process_runner.run(cmd, timeout=8.0)
-        adapters: Dict[str, Dict[str, str]] = {}
-
-        if res.exit_code == 0 and res.stdout.strip():
-            import json
-            try:
-                data = json.loads(res.stdout)
-                if isinstance(data, dict):
-                    data = [data]
-                for item in data:
-                    name = item.get("Name") or item.get("InterfaceAlias") or ""
-                    m = re.search(r"vmnet(\d+)", name, re.IGNORECASE)
-                    if m:
-                        key = f"vmnet{m.group(1)}".lower()
-                        adapters[key] = {
-                            "alias": name,
-                            "mac": item.get("MacAddress", "").replace("-", ":").lower(),
-                            "status": item.get("Status", "Unknown"),
-                        }
-            except Exception as e:
-                logger.debug(f"Failed to parse Get-NetAdapter JSON: {e}")
-
-        # Correlate IP addresses
-        ip_cmd = [
-            "powershell",
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            "Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.InterfaceAlias -like '*VMnet*' } | "
-            "Select-Object InterfaceAlias, IPAddress | ConvertTo-Json -Compress",
-        ]
-        res_ip = await process_runner.run(ip_cmd, timeout=8.0)
-        if res_ip.exit_code == 0 and res_ip.stdout.strip():
-            import json
-            try:
-                data = json.loads(res_ip.stdout)
-                if isinstance(data, dict):
-                    data = [data]
-                for item in data:
-                    alias = item.get("InterfaceAlias", "")
-                    ip = item.get("IPAddress", "")
-                    m = re.search(r"vmnet(\d+)", alias, re.IGNORECASE)
-                    if m:
-                        key = f"vmnet{m.group(1)}".lower()
-                        if key in adapters:
-                            adapters[key]["ip"] = ip
-                        else:
-                            adapters[key] = {"alias": alias, "ip": ip, "mac": "", "status": "Up"}
-            except Exception as e:
-                logger.debug(f"Failed to parse Get-NetIPAddress JSON: {e}")
-
-        return adapters
+        from vmware_mcp.host import get_host_adapter
+        host = get_host_adapter()
+        return await host.get_host_network_adapters()
 
     @classmethod
     async def discover_all_vmnets(

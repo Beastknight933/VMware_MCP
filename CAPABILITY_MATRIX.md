@@ -1,7 +1,7 @@
 # CAPABILITY MATRIX: VMWARE WORKSTATION PRO 25H2
-## Dual-Control & Dual-Deployment Hypervisor Operation Reference
+## Dual-Control, Cross-Platform & Dual-Deployment Hypervisor Operation Reference
 
-This document provides an exhaustive, empirically verified capability matrix for every hypervisor, guest, hardware, networking, storage, and GUI operation on VMware Workstation Pro 25H2 on Windows, synchronized with the **Universal VMware Workstation MCP Server** implementation across **Native Windows** and **Docker** deployment architectures.
+This document provides an exhaustive, empirically verified capability matrix for every hypervisor, guest, hardware, networking, storage, and GUI operation on VMware Workstation Pro 25H2 across **Native Windows**, **Native Linux** (Ubuntu, Debian, Fedora, RHEL, Arch/CachyOS), and **Docker** deployment architectures.
 
 ---
 
@@ -9,17 +9,17 @@ This document provides an exhaustive, empirically verified capability matrix for
 
 Every operation is classified by its primary underlying execution mechanism:
 
-- **Class A**: Official REST API (`vmrest.exe`)
-- **Class B**: Official Command-Line Interface (`vmrun.exe`, `vmcli.exe`, `vmware-vdiskmanager.exe`, `dictTool.exe`, `vmss2core.exe`, `mkisofs.exe`)
-- **Class C**: Configuration File Operation (Direct manipulation or via `dictTool.exe` on `.vmx`, `inventory.vmls`, `preferences.ini`, `vmnetnat.conf`, `vmnetdhcp.conf`)
+- **Class A**: Official REST API (`vmrest` / `vmrest.exe`, `VMRestManager`)
+- **Class B**: Official Command-Line Interface (`vmrun`, `vmcli`, `vmware-vdiskmanager`, `dictTool`, `vmss2core`, `mkisofs`)
+- **Class C**: Configuration File Operation (Direct manipulation or via `dictTool` on `.vmx`, `inventory.vmls`, `preferences.ini`, `vmnetnat.conf`/`nat.conf`, `vmnetdhcp.conf`)
 - **Class D**: VMware Tools Guest Operation (In-guest execution requiring active `vmtoolsd` and authentication)
-- **Class E**: Windows Host Operation (Windows Services, Host Process Management, Registry, Host Networking, Named Pipes)
-- **Class F**: GUI Automation (Win32 Window API, MKS Virtual Keyboard/Mouse Injection, VNC RFB Protocol, Windows UI Automation)
+- **Class E**: Host OS Operation (Windows: Win32 Services, Registry, PowerShell NetAdapter; Linux: systemd units, `/proc`, loginctl, iproute2, Secret Service)
+- **Class F**: GUI Automation (Windows: Win32 Window API, DWM, SendInput, GDI; Linux: X11 xdotool/xclip/maim, Wayland ydotool/wtype/wl-clipboard/grim, KDE Plasma D-Bus, GNOME Shell)
 - **Class G**: Unsupported / Enterprise ESXi only / Deprecated
 
 ---
 
-## 2. Comprehensive Capability Matrix: Dual Control & Dual Deployment
+## 2. Comprehensive Capability Matrix: Dual Control, Cross-Platform & Dual Deployment
 
 | # | Operation Name | Class | MCP Tool Name(s) | Headless? | GUI? | Native? | Docker + Bridge? | Exact Hypervisor Interface | Verification Mechanism & Test Suite |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -135,3 +135,22 @@ Every operation is classified by its primary underlying execution mechanism:
    - *Status*: **Strictly Rejected for GUI Automation**.
    - *Rationale*: Windows Vista+ isolates non-interactive background services in Session 0 with no desktop or window access.
    - *Behavior*: The bridge detects `session_id == 0` via `ProcessIdToSessionId` and raises structured `ERR_SESSION_ZERO_ISOLATION` with explicit remediation instructions.
+
+---
+
+## 4. Linux Platform Operational Reference (Workstation Pro 25H2+)
+
+The Linux backend operates natively against Linux Workstation Pro 25H2+ installations.
+
+| Subsystem | Linux Mechanism | Fallback / Alternative | Headless Support |
+| :--- | :--- | :--- | :--- |
+| **CLI & Automation** | `/usr/bin/vmrun -T ws`, `/usr/lib/vmware/bin/dictTool` | `shutil.which` PATH discovery | ✅ Yes |
+| **Virtual Disks** | `/usr/bin/vmware-vdiskmanager` | Native VMDK geometry inspection | ✅ Yes |
+| **REST Daemon** | `/usr/bin/vmrest` (port 8697) | `VMRestManager` daemon controller | ✅ Yes |
+| **Services & Init** | `systemctl is-active <unit>` | `/etc/init.d/vmware status` | ✅ Yes |
+| **Networking** | `ip -json addr show`, `/etc/vmware/networking` | `/sys/class/net/vmnet*` | ✅ Yes |
+| **DHCP / NAT** | `/etc/vmware/vmnetdhcp.conf`, `/etc/vmware/vmnet8/nat/nat.conf` | Candidate leases scan | ✅ Yes |
+| **Credentials** | Secret Service (`secret-tool` / `keyring`) | `/etc/machine-id` Fernet vault | ✅ Yes |
+| **X11 GUI** | `xdotool`, `xclip`, `maim`, `wmctrl` | X11 root window tree traversal | ❌ Requires X11 session |
+| **Wayland GUI** | `ydotool` (`/dev/uinput`), `wl-clipboard`, `grim` | KDE KWin D-Bus, GNOME Shell | ❌ Requires Wayland session |
+| **MKS Framebuffer** | `vmcli MKS captureScreenshot` | In-guest `vmrun captureScreen` | ✅ Fully Headless (BIOS/OS) |

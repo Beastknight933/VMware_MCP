@@ -34,8 +34,12 @@ class VMwareMCPConfig(BaseSettings):
         default_factory=lambda: [
             str(Path.home() / "Documents" / "Virtual Machines"),
             str(Path.home() / "Virtual Machines"),
+            str(Path.home() / "vmware"),
             "C:\\Virtual Machines",
             "D:\\Virtual Machines",
+            "/var/lib/vmware/Virtual Machines",
+            "/var/lib/vmware/vms",
+            "/tmp/vmware",
         ],
         description="Permitted root directory paths for virtual machine operations (path traversal guard)",
     )

@@ -411,7 +411,7 @@ class DeviceManager:
         # If VM is running and not dry run, sync via vmrun
         if state.power_state == "on" and not dry_run:
             env = EnvironmentDetector.detect()
-            vmrun_bin = env.binaries.get("vmrun.exe")
+            vmrun_bin = env.binaries.get("vmrun.exe") or env.binaries.get("vmrun")
             if vmrun_bin and vmrun_bin.exists:
                 mode_str = "readonly" if read_only else "writable"
                 cmd = [
@@ -491,7 +491,7 @@ class DeviceManager:
         # If VM is running, sync via vmrun
         if state.power_state == "on" and not dry_run:
             env = EnvironmentDetector.detect()
-            vmrun_bin = env.binaries.get("vmrun.exe")
+            vmrun_bin = env.binaries.get("vmrun.exe") or env.binaries.get("vmrun")
             if vmrun_bin and vmrun_bin.exists:
                 cmd = [
                     str(vmrun_bin.path),

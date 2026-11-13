@@ -22,14 +22,20 @@ class DiskManager:
     @classmethod
     def _get_vdiskmanager_bin(cls) -> Path:
         env = EnvironmentDetector.detect()
-        bin_info = env.binaries.get("vmware-vdiskmanager.exe")
-        if not bin_info or not bin_info.exists:
-            raise VMwareMCPError(
-                message="vmware-vdiskmanager.exe not found on host. Virtual disk management requires VMware Workstation tools.",
-                code="ERR_VDISKMANAGER_NOT_FOUND",
-                category="DISCOVERY",
-            )
-        return bin_info.path
+        bin_info = env.binaries.get("vmware-vdiskmanager.exe") or env.binaries.get("vmware-vdiskmanager")
+        if bin_info and bin_info.exists:
+            return bin_info.path
+
+        from vmware_mcp.hypervisor import get_hypervisor_adapter
+        hyp_p = get_hypervisor_adapter().get_binary_path("vmware-vdiskmanager")
+        if hyp_p and hyp_p.is_file():
+            return hyp_p
+
+        raise VMwareMCPError(
+            message="vmware-vdiskmanager not found on host. Virtual disk management requires VMware Workstation tools.",
+            code="ERR_VDISKMANAGER_NOT_FOUND",
+            category="DISCOVERY",
+        )
 
     @classmethod
     async def create_disk(

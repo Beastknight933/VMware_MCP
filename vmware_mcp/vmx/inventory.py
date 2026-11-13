@@ -15,9 +15,23 @@ class InventoryManager:
     """Manages the VMware Workstation GUI inventory registry (inventory.vmls)."""
 
     DEFAULT_INVENTORY_PATH = Path.home() / "AppData" / "Roaming" / "VMware" / "inventory.vmls"
+    LINUX_INVENTORY_PATH = Path.home() / ".vmware" / "inventory.vmls"
+
+    @classmethod
+    def get_default_inventory_path(cls) -> Path:
+        """Resolve the active inventory.vmls path based on platform and file existence."""
+        from vmware_mcp.hypervisor import get_hypervisor_adapter
+        hyp_path = get_hypervisor_adapter().get_inventory_path()
+        if hyp_path.is_file():
+            return hyp_path
+        if cls.LINUX_INVENTORY_PATH.is_file():
+            return cls.LINUX_INVENTORY_PATH
+        if cls.DEFAULT_INVENTORY_PATH.is_file():
+            return cls.DEFAULT_INVENTORY_PATH
+        return hyp_path
 
     def __init__(self, inventory_path: Optional[Path] = None):
-        self.inventory_path = inventory_path or self.DEFAULT_INVENTORY_PATH
+        self.inventory_path = inventory_path or self.get_default_inventory_path()
 
     def list_inventory(self) -> List[Dict[str, Any]]:
         """Parse all registered virtual machines in inventory.vmls."""

@@ -19,7 +19,7 @@ class SnapshotEngine:
     @classmethod
     def _require_vmrun(cls) -> Path:
         env = EnvironmentDetector.detect()
-        bin_info = env.binaries.get("vmrun.exe")
+        bin_info = env.binaries.get("vmrun.exe") or env.binaries.get("vmrun")
         if not bin_info or not bin_info.exists:
             raise VMwareMCPError("vmrun.exe is required for snapshot operations.", code="ERR_VMRUN_MISSING")
         return bin_info.path

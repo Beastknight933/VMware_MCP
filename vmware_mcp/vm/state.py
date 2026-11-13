@@ -65,13 +65,32 @@ class StateInspector:
     DHCP_LEASES_PATH = Path(r"C:\ProgramData\VMware\vmnetdhcp.leases")
 
     @classmethod
+    def _get_vmrun_path(cls, env) -> Path:
+        """Resolve vmrun executable across Windows and Linux."""
+        bin_info = env.binaries.get("vmrun.exe") or env.binaries.get("vmrun")
+        if bin_info and bin_info.exists:
+            return bin_info.path
+        if env.install_path:
+            p = env.install_path / "vmrun.exe"
+            if p.is_file():
+                return p
+            p_linux = env.install_path / "vmrun"
+            if p_linux.is_file():
+                return p_linux
+        from vmware_mcp.hypervisor import get_hypervisor_adapter
+        hyp_p = get_hypervisor_adapter().get_binary_path("vmrun")
+        if hyp_p:
+            return hyp_p
+        return Path("vmrun.exe")
+
+    @classmethod
     async def get_running_vm_paths(cls) -> List[str]:
         """Query vmrun list to obtain all currently running VMX paths."""
         env = EnvironmentDetector.detect()
         if not env.capabilities.get("vmrun_available"):
             return []
 
-        vmrun_bin = env.install_path / "vmrun.exe"
+        vmrun_bin = cls._get_vmrun_path(env)
         try:
             res = await process_runner.run([str(vmrun_bin), "-T", "ws", "list"], timeout=10.0)
             if res.exit_code != 0:
@@ -127,7 +146,7 @@ class StateInspector:
         if is_running:
             env = EnvironmentDetector.detect()
             if env.capabilities.get("vmrun_available"):
-                vmrun_bin = env.install_path / "vmrun.exe"
+                vmrun_bin = cls._get_vmrun_path(env)
                 try:
                     res = await process_runner.run([str(vmrun_bin), "-T", "ws", "checkToolsState", norm_path_str], timeout=5.0)
                     if res.success:
@@ -216,7 +235,7 @@ class StateInspector:
         env = EnvironmentDetector.detect()
         if not env.capabilities.get("vmrun_available"):
             return None
-        vmrun_bin = env.install_path / "vmrun.exe"
+        vmrun_bin = cls._get_vmrun_path(env)
         try:
             res = await process_runner.run([str(vmrun_bin), "-T", "ws", "getGuestIPAddress", str(vmx_path)], timeout=5.0)
             if res.success:
@@ -230,12 +249,17 @@ class StateInspector:
     @classmethod
     def _discover_ip_passive(cls, mac_addresses: List[str]) -> Optional[str]:
         """Correlate virtual MAC addresses against vmnetdhcp.leases to find assigned IP."""
-        if not cls.DHCP_LEASES_PATH.is_file() or not mac_addresses:
+        from vmware_mcp.network.dhcp import DHCPManager
+        lease_path = DHCPManager.get_default_lease_file()
+        if not lease_path.is_file() and cls.DHCP_LEASES_PATH.is_file():
+            lease_path = cls.DHCP_LEASES_PATH
+
+        if not lease_path.is_file() or not mac_addresses:
             return None
 
         clean_macs = {mac.lower().replace("-", ":") for mac in mac_addresses}
         try:
-            content = cls.DHCP_LEASES_PATH.read_text(encoding="utf-8", errors="replace")
+            content = lease_path.read_text(encoding="utf-8", errors="replace")
             # Parse lease blocks: lease <IP> { ... hardware ethernet <MAC>; ... }
             pattern = re.compile(r"lease\s+(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})\s*\{([^}]+)\}", re.DOTALL)
             matches = pattern.findall(content)

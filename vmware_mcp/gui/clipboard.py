@@ -23,8 +23,16 @@ class ClipboardController:
 
     @classmethod
     def get_clipboard_text(cls) -> Dict[str, Any]:
-        """Read the current text content from the clipboard."""
+        """Read the current text content from the clipboard across Windows and Linux."""
+        import sys
         if not HAS_WIN32_CLIPBOARD:
+            if sys.platform.startswith("linux"):
+                import asyncio
+                from vmware_mcp.gui.linux_gui import LinuxGUIController
+                try:
+                    return asyncio.run(LinuxGUIController.get_clipboard_text())
+                except Exception as e:
+                    return {"content": "", "length": 0, "has_text": False, "error": str(e)}
             return {"content": "", "length": 0, "has_text": False, "error": "Clipboard API unavailable in this environment."}
         try:
             win32clipboard.OpenClipboard()
@@ -53,11 +61,20 @@ class ClipboardController:
     @classmethod
     def set_clipboard_text(cls, text: str) -> Dict[str, Any]:
         """Place text on the clipboard for pasting into the virtual machine."""
+        import sys
         if not HAS_WIN32_CLIPBOARD:
+            if sys.platform.startswith("linux"):
+                import asyncio
+                from vmware_mcp.gui.linux_gui import LinuxGUIController
+                try:
+                    success = asyncio.run(LinuxGUIController.set_clipboard_text(text))
+                    return {"bytes_set": len(text.encode("utf-8")) if success else 0, "success": success}
+                except Exception as e:
+                    return {"bytes_set": 0, "success": False, "error": str(e)}
             raise VMwareUnsupportedCapabilityError(
                 capability="clipboard_write",
                 deployment_mode="docker",
-                remediation="Win32 clipboard access requires Windows Host Bridge running on the host desktop.",
+                remediation="Clipboard access requires native graphical environment (Win32 or Linux X11/Wayland).",
             )
         try:
             win32clipboard.OpenClipboard()

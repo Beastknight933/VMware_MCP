@@ -19,11 +19,13 @@ class DictToolWrapper:
             self.dict_tool_path = dict_tool_path
         else:
             env = EnvironmentDetector.detect()
-            bin_info = env.binaries.get("dictTool.exe")
+            bin_info = env.binaries.get("dictTool.exe") or env.binaries.get("dictTool")
             if bin_info and bin_info.exists:
                 self.dict_tool_path = bin_info.path
             else:
-                self.dict_tool_path = None
+                from vmware_mcp.hypervisor import get_hypervisor_adapter
+                hyp_p = get_hypervisor_adapter().get_binary_path("dictTool")
+                self.dict_tool_path = hyp_p if hyp_p and hyp_p.is_file() else None
 
     @property
     def is_available(self) -> bool:

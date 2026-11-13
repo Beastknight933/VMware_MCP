@@ -70,16 +70,22 @@ class VMToolsGuestBackend:
 
     @classmethod
     def _get_vmrun_path(cls) -> Path:
-        """Locate vmrun.exe binary."""
+        """Locate vmrun executable across Windows and Linux."""
         env = EnvironmentDetector.detect()
-        vmrun_bin = env.binaries.get("vmrun.exe")
-        if not vmrun_bin or not vmrun_bin.exists:
-            raise VMwareMCPError(
-                message="vmrun.exe not found on host. Required for VMware Tools guest operations.",
-                code="ERR_VMRUN_NOT_FOUND",
-                category="DISCOVERY",
-            )
-        return vmrun_bin.path
+        vmrun_bin = env.binaries.get("vmrun.exe") or env.binaries.get("vmrun")
+        if vmrun_bin and vmrun_bin.exists:
+            return vmrun_bin.path
+
+        from vmware_mcp.hypervisor import get_hypervisor_adapter
+        hyp_path = get_hypervisor_adapter().get_binary_path("vmrun")
+        if hyp_path and hyp_path.is_file():
+            return hyp_path
+
+        raise VMwareMCPError(
+            message="vmrun not found on host. Required for VMware Tools guest operations.",
+            code="ERR_VMRUN_NOT_FOUND",
+            category="DISCOVERY",
+        )
 
     @classmethod
     def _build_auth_args(cls, username: Optional[str], password: Optional[str]) -> List[str]:

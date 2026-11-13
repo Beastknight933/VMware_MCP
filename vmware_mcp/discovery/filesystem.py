@@ -37,6 +37,9 @@ class FilesystemDetector:
     STANDARD_INSTALL_DIRS = [
         Path(r"C:\Program Files (x86)\VMware\VMware Workstation"),
         Path(r"C:\Program Files\VMware\VMware Workstation"),
+        Path("/usr/lib/vmware"),
+        Path("/usr/bin"),
+        Path("/opt/vmware"),
     ]
 
     TARGET_BINARIES = [
@@ -73,47 +76,82 @@ class FilesystemDetector:
 
         for candidate in candidates:
             if candidate and candidate.is_dir():
-                # Validate by checking for at least vmware.exe or vmrun.exe
-                if (candidate / "vmware.exe").is_file() or (candidate / "vmrun.exe").is_file():
+                # Validate by checking for at least vmware or vmrun (with or without .exe)
+                if (
+                    (candidate / "vmware.exe").is_file()
+                    or (candidate / "vmrun.exe").is_file()
+                    or (candidate / "vmware").is_file()
+                    or (candidate / "vmrun").is_file()
+                ):
                     logger.debug(f"Validated VMware installation directory: {candidate}")
                     return candidate
+
+        # Fallback: if /usr/bin/vmware exists on Linux
+        if Path("/usr/bin/vmware").is_file():
+            lib_cand = Path("/usr/lib/vmware")
+            return lib_cand if lib_cand.is_dir() else Path("/usr/bin")
 
         return None
 
     @classmethod
     def inspect_binaries(cls, install_dir: Path) -> Dict[str, VMwareBinaryInfo]:
-        """Scan directory for required VMware automation and support binaries."""
+        """Scan directory for required VMware automation and support binaries across Windows and Linux."""
         results: Dict[str, VMwareBinaryInfo] = {}
 
         for binary_name in cls.TARGET_BINARIES:
-            bin_path = install_dir / binary_name
-            if bin_path.is_file():
+            base_name = binary_name.replace(".exe", "")
+            found_path: Optional[Path] = None
+
+            # 1. Exact match in install_dir
+            if (install_dir / binary_name).is_file():
+                found_path = install_dir / binary_name
+            # 2. Base name in install_dir (Linux style)
+            elif (install_dir / base_name).is_file():
+                found_path = install_dir / base_name
+            # 3. /usr/bin or /usr/lib/vmware/bin candidate
+            elif (Path("/usr/bin") / base_name).is_file():
+                found_path = Path("/usr/bin") / base_name
+            elif (Path("/usr/lib/vmware/bin") / base_name).is_file():
+                found_path = Path("/usr/lib/vmware/bin") / base_name
+            else:
+                which_p = shutil.which(base_name) or shutil.which(binary_name)
+                if which_p:
+                    found_path = Path(which_p)
+
+            if found_path and found_path.is_file():
                 try:
-                    size = bin_path.stat().st_size
-                    is_exec = os.access(bin_path, os.X_OK)
-                    results[binary_name] = VMwareBinaryInfo(
+                    size = found_path.stat().st_size
+                    is_exec = os.access(found_path, os.X_OK)
+                    info = VMwareBinaryInfo(
                         name=binary_name,
-                        path=bin_path,
+                        path=found_path,
                         exists=True,
                         size_bytes=size,
                         executable=is_exec,
                     )
+                    results[binary_name] = info
+                    results[base_name] = info
                 except OSError as e:
-                    logger.warning(f"Could not stat binary '{bin_path}': {e}")
-                    results[binary_name] = VMwareBinaryInfo(
+                    logger.warning(f"Could not stat binary '{found_path}': {e}")
+                    info = VMwareBinaryInfo(
                         name=binary_name,
-                        path=bin_path,
+                        path=found_path,
                         exists=True,
                         size_bytes=0,
                         executable=False,
                     )
+                    results[binary_name] = info
+                    results[base_name] = info
             else:
-                results[binary_name] = VMwareBinaryInfo(
+                bin_path = install_dir / binary_name
+                info = VMwareBinaryInfo(
                     name=binary_name,
                     path=bin_path,
                     exists=False,
                     size_bytes=0,
                     executable=False,
                 )
+                results[binary_name] = info
+                results[base_name] = info
 
         return results

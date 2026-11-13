@@ -60,10 +60,10 @@ class ScreenshotEngine:
     async def capture_via_mks(cls, vmx_path: Path, output_file: Path) -> Tuple[int, int, int]:
         """Capture screenshot via vmcli MKS captureScreenshot (headless, BIOS/boot capable)."""
         env = EnvironmentDetector.detect()
-        vmcli_bin = env.binaries.get("vmcli.exe")
+        vmcli_bin = env.binaries.get("vmcli.exe") or env.binaries.get("vmcli")
         if not vmcli_bin or not vmcli_bin.exists:
             raise VMwareMCPError(
-                message="vmcli.exe is required for direct MKS screen capture.",
+                message="vmcli is required for direct MKS screen capture.",
                 code="ERR_VMCLI_NOT_FOUND",
                 category="DISCOVERY",
             )
@@ -89,9 +89,17 @@ class ScreenshotEngine:
     @classmethod
     async def capture_via_window_surface(cls, vmx_path: Path, output_file: Path) -> Tuple[int, int, int]:
         """
-        Capture the guest viewport surface directly using Win32 PrintWindow / GDI.
-        Does not require VMware Tools or vmcli.exe.
+        Capture the guest viewport surface directly using Win32 PrintWindow / GDI (Windows)
+        or native Linux window capture (maim / import / scrot / grim).
+        Does not require VMware Tools or vmcli.
         """
+        import sys
+        if sys.platform.startswith("linux"):
+            from vmware_mcp.gui.linux_gui import LinuxGUIController
+            windows = await LinuxGUIController.list_vmware_windows()
+            wid = windows[0].hwnd if windows else 0
+            return await LinuxGUIController.capture_window_screenshot(wid, output_file)
+
         import ctypes
         try:
             import win32gui
@@ -162,10 +170,10 @@ class ScreenshotEngine:
     ) -> Tuple[int, int, int]:
         """Capture screenshot via vmrun captureScreen (requires VMware Tools and interactive session)."""
         env = EnvironmentDetector.detect()
-        vmrun_bin = env.binaries.get("vmrun.exe")
+        vmrun_bin = env.binaries.get("vmrun.exe") or env.binaries.get("vmrun")
         if not vmrun_bin or not vmrun_bin.exists:
             raise VMwareMCPError(
-                message="vmrun.exe is required for VMware Tools screen capture.",
+                message="vmrun is required for VMware Tools screen capture.",
                 code="ERR_VMRUN_NOT_FOUND",
                 category="DISCOVERY",
             )
@@ -191,9 +199,17 @@ class ScreenshotEngine:
     @classmethod
     async def capture_via_window_surface(cls, vmx_path: Path, output_file: Path) -> Tuple[int, int, int]:
         """
-        Capture the guest viewport surface directly using Win32 PrintWindow / GDI.
-        Does not require VMware Tools or vmcli.exe.
+        Capture the guest viewport surface directly using Win32 PrintWindow / GDI (Windows)
+        or native Linux window capture (maim / import / scrot / grim).
+        Does not require VMware Tools or vmcli.
         """
+        import sys
+        if sys.platform.startswith("linux"):
+            from vmware_mcp.gui.linux_gui import LinuxGUIController
+            windows = await LinuxGUIController.list_vmware_windows()
+            wid = windows[0].hwnd if windows else 0
+            return await LinuxGUIController.capture_window_screenshot(wid, output_file)
+
         import ctypes
         try:
             import win32gui

@@ -318,3 +318,65 @@ The codebase enforces strict modular boundaries:
 - **`vmware_mcp.bridge`**: Standalone, versioned Windows Host Bridge module capable of running as an independent daemon or in-process.
 - **`vmware_mcp.server`**: Protocol adapters exposing tools and resources over stdio or Streamable HTTP/SSE.
 - **Zero AI Framework Coupling**: Completely independent of Google GenAI SDK, Anthropic SDK, LangChain, or Codex client packages. Any standard MCP client connects seamlessly.
+
+---
+
+## 9. Cross-Platform Desktop Hypervisor Architecture (Phases 12 & 13)
+
+Beginning in Phase 12 and fully realized in Phase 13, the platform implements a 3-tier decoupling architecture supporting Windows and Linux as native first-class host operating systems, with VMware Fusion on macOS on the immediate roadmap:
+
+```
+┌────────────────────────────────────────────────────────────────────────┐
+│               Universal MCP Core & Unified Tool Surface                │
+│       (131 Agnostic MCP Tools, FastMCP Server, JSON-RPC 2.0 / HTTP)    │
+└───────────────────────────────────┬────────────────────────────────────┘
+                                    │
+          ┌─────────────────────────┴─────────────────────────┐
+          ▼                                                   ▼
+┌───────────────────────────────┐   ┌────────────────────────────────────┐
+│      Host OS Adapters         │   │       Hypervisor Adapters          │
+│   (`vmware_mcp.host`)         │   │     (`vmware_mcp.hypervisor`)      │
+├───────────────────────────────┤   ├────────────────────────────────────┤
+│ • WindowsHostAdapter:         │   │ • WorkstationWindowsBackend:       │
+│   - Win32 APIs & OpenInputDesk│   │   - C:\Program Files\VMware...     │
+│   - sc.exe Service Control    │   │   - AppData/Roaming inventory.vmls │
+│   - PowerShell NetAdapter     │   │   - ProgramData vmnet*.conf        │
+│   - Windows Credential Manager│   │   - vmrun.exe -T ws                │
+│ • LinuxHostAdapter:           │   │ • WorkstationLinuxBackend:         │
+│   - systemd (systemctl query) │   │   - /usr/bin, /usr/lib/vmware      │
+│   - /proc, loginctl, D-Bus    │   │   - ~/.vmware/inventory.vmls       │
+│   - iproute2 (ip -json addr)  │   │   - /etc/vmware/config & vmnet*    │
+│   - Secret Service / keyring  │   │   - vmrun -T ws (ELF binary)       │
+│   - dpkg / rpm / pacman       │   │   - VMRestManager daemon ctrl      │
+└───────────────┬───────────────┘   └──────────────────┬─────────────────┘
+                │                                      │
+                └───────────────────┬──────────────────┘
+                                    ▼
+┌────────────────────────────────────────────────────────────────────────┐
+│               Native GUI & Display Automation Layer                    │
+│                      (`vmware_mcp.gui`)                                │
+├───────────────────────────────────┬────────────────────────────────────┤
+│           Windows Subsystem       │           Linux Subsystem          │
+├───────────────────────────────────┼────────────────────────────────────┤
+│ • Win32 Window Traversal (DWM)    │ • Display Server Detection:        │
+│ • SendInput & Scancode Injection  │   - X11 vs Wayland vs Headless     │
+│ • PrintWindow & GDI Framebuffer   │ • Desktop Environment Integration: │
+│ • Win32 Shared Clipboard          │   - KDE Plasma (KWin D-Bus)        │
+│                                   │   - GNOME (Shell / AT-SPI)         │
+│                                   │ • Input Injection:                 │
+│                                   │   - X11: xdotool, xclip            │
+│                                   │   - Wayland: ydotool, wl-clipboard │
+│                                   │ • Viewport Capture:                │
+│                                   │   - X11: maim, import, scrot       │
+│                                   │   - Wayland: grim, spectacle       │
+│                                   │ • Headless MKS Framebuffer:        │
+│                                   │   - vmcli direct screenshot (both) │
+└───────────────────────────────────┴────────────────────────────────────┘
+```
+
+### Key Linux Architectural Guarantees:
+1. **First-Class Native Implementation**: Linux Workstation is operated through direct ELF binaries (`/usr/bin/vmrun`, `/usr/bin/vmware`, `/usr/bin/vmware-vdiskmanager`, `/usr/lib/vmware/bin/dictTool`) and standard POSIX filesystems without wine, translation wrappers, or emulated Windows layers.
+2. **Display Server Awareness (X11 vs Wayland)**: `LinuxGUIController` evaluates `XDG_SESSION_TYPE`, `WAYLAND_DISPLAY`, and `DISPLAY`. It never assumes X11 tooling will operate under Wayland compositor isolation.
+3. **Init System Parity**: Real-time service inspection queries systemd units (`vmware.service`, `vmware-networks.service`, `vmware-usbarbitrator.service`) with graceful fallback to SysVinit `/etc/init.d/` scripts.
+4. **Unified Credential Security**: Machine-entropy encrypted vaults utilize `/etc/machine-id` combined with local user identity and Secret Service API bindings.
+5. **Universal Tool Surface Invariance**: All 131 tool signatures remain 100% identical and compatible across Windows, Linux, and containerized deployments.

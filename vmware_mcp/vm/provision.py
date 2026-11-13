@@ -135,9 +135,13 @@ class ProvisioningEngine:
         PermissionController.check_permission("clone_vm", OperationType.MUTATE)
 
         env = EnvironmentDetector.detect()
-        vmrun_bin = env.install_path / "vmrun.exe" if env.install_path else None
-        if not vmrun_bin or not vmrun_bin.is_file():
-            raise VMwareMCPError("vmrun.exe is required for cloning operations.", code="ERR_VMRUN_MISSING")
+        bin_info = env.binaries.get("vmrun.exe") or env.binaries.get("vmrun")
+        vmrun_bin = bin_info.path if bin_info and bin_info.exists else (env.install_path / "vmrun.exe" if env.install_path else None)
+        if not vmrun_bin or not Path(vmrun_bin).is_file():
+            from vmware_mcp.hypervisor import get_hypervisor_adapter
+            vmrun_bin = get_hypervisor_adapter().get_binary_path("vmrun")
+        if not vmrun_bin or not Path(vmrun_bin).is_file():
+            raise VMwareMCPError("vmrun is required for cloning operations.", code="ERR_VMRUN_MISSING")
 
         norm_src = source_vmx.resolve()
         norm_dst = dest_vmx.resolve()
@@ -252,7 +256,8 @@ class ProvisioningEngine:
         env = EnvironmentDetector.detect()
         deleted_via_vmrun = False
         if env.capabilities.get("vmrun_available"):
-            vmrun_bin = env.install_path / "vmrun.exe"
+            bin_info = env.binaries.get("vmrun.exe") or env.binaries.get("vmrun")
+            vmrun_bin = bin_info.path if bin_info and bin_info.exists else (env.install_path / "vmrun.exe" if env.install_path else Path("vmrun"))
             try:
                 res = await process_runner.run([str(vmrun_bin), "-T", "ws", "deleteVM", str(norm_path)], timeout=30.0)
                 deleted_via_vmrun = res.success

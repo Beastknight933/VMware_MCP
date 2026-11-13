@@ -18,9 +18,20 @@ class NATManager:
     """Parses and manages VMware NAT network settings and inbound port forwarding."""
 
     @classmethod
+    def get_default_conf_file(cls) -> Path:
+        """Resolve NAT config file across Windows and Linux."""
+        from vmware_mcp.hypervisor import get_hypervisor_adapter
+        hyp_path = get_hypervisor_adapter().get_nat_conf_path()
+        if hyp_path.is_file():
+            return hyp_path
+        if DEFAULT_VMNETNAT_CONF.is_file():
+            return DEFAULT_VMNETNAT_CONF
+        return hyp_path
+
+    @classmethod
     def parse_nat_conf(cls, conf_file: Optional[Path] = None) -> Dict[str, Any]:
         """Parse [host] section and global parameters from vmnetnat.conf."""
-        path = conf_file or DEFAULT_VMNETNAT_CONF
+        path = conf_file or cls.get_default_conf_file()
         if not path.is_file():
             return {}
 
@@ -61,7 +72,7 @@ class NATManager:
     @classmethod
     def list_port_forward_rules(cls, conf_file: Optional[Path] = None) -> List[PortForwardRule]:
         """Extract all active port forwarding rules from [incomingtcp] and [incomingudp]."""
-        path = conf_file or DEFAULT_VMNETNAT_CONF
+        path = conf_file or cls.get_default_conf_file()
         if not path.is_file():
             return []
 
@@ -145,7 +156,7 @@ class NATManager:
                 category="CONFIGURATION",
             )
 
-        path = conf_file or DEFAULT_VMNETNAT_CONF
+        path = conf_file or cls.get_default_conf_file()
         if not path.is_file():
             raise VMwareMCPError(
                 message=f"NAT configuration file not found at {path}.",
@@ -207,7 +218,7 @@ class NATManager:
     ) -> Dict[str, Any]:
         """Remove a port forwarding rule from vmnetnat.conf by protocol and host port."""
         proto = protocol.lower().strip()
-        path = conf_file or DEFAULT_VMNETNAT_CONF
+        path = conf_file or cls.get_default_conf_file()
         if not path.is_file():
             raise VMwareMCPError(
                 message=f"NAT configuration file not found at {path}.",

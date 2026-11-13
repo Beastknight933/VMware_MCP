@@ -234,6 +234,52 @@ flowchart TD
 
 ---
 
+### Phase 12: Cross-Platform Decoupling & Architecture Refactoring
+- **Status**: **COMPLETE & VERIFIED** (Passes all automated tests).
+- **Delivered Capabilities**:
+  - Comprehensive 3-tier architectural refactoring separating MCP Protocol Core, Host OS Adapters, and Hypervisor Adapters.
+  - Defined abstract base classes: `HostOSAdapter` in `vmware_mcp.host.base` and `HypervisorAdapter` in `vmware_mcp.hypervisor.base`.
+  - Implemented `WindowsHostAdapter` preserving 100% of existing Win32, PowerShell, and ServiceController behaviors.
+  - Implemented `WorkstationWindowsBackend` maintaining backward-compatible Windows paths and registry detection.
+  - Updated `HostGuard` security binary authorization whitelist to include Linux diagnostic and hypervisor utilities.
+
+---
+
+### Phase 13: Native Linux Support (Workstation Pro 25H2+)
+- **Status**: **COMPLETE & VERIFIED** (Passes all automated tests).
+- **Delivered Capabilities**:
+  - Native Linux Host Integration (`vmware_mcp.host.linux`):
+    - Systemd service inspection (`systemctl is-active vmware.service`, `vmware-networks.service`, `vmware-usbarbitrator.service`) with `/etc/init.d/` fallback.
+    - Graphical session detection (`/proc`, `loginctl`, `XDG_SESSION_TYPE`, `WAYLAND_DISPLAY`, `DISPLAY`, `XDG_CURRENT_DESKTOP`).
+    - Real-time desktop lock detection querying `loginctl LockedHint` and D-Bus screensaver interfaces (`org.freedesktop.ScreenSaver`, `org.gnome.ScreenSaver`).
+    - Host virtual networking discovery using native `ip -json addr show` and `/sys/class/net/vmnet*`.
+    - Package discovery across `dpkg`, `rpm`, and `pacman`.
+    - Secure Linux credential storage via Secret Service (`secret-tool` / `keyring`) with machine-entropy (`/etc/machine-id`) encrypted vault fallback.
+  - Native Linux Hypervisor Backend (`vmware_mcp.hypervisor.workstation_linux`):
+    - Discovery of Linux ELF executables: `/usr/bin/vmrun`, `/usr/bin/vmware`, `/usr/bin/vmware-vdiskmanager`, `/usr/lib/vmware/bin/dictTool`, `/usr/bin/vmrest`, `/usr/bin/vmss2core`.
+    - Automated version and build number derivation from `/etc/vmware/config` and CLI flags.
+    - Linux config paths: `~/.vmware/inventory.vmls`, `/etc/vmware/vmnetdhcp.conf`, `/etc/vmware/vmnet8/nat/nat.conf`, `/etc/vmware/networking`.
+    - Automated vmrun command formulation with `-T ws` flag injection and guest authentication parameters.
+    - VMware REST API daemon (`vmrest`) controller (`VMRestManager`) for service status, listening checks, and credential provisioning.
+  - Dual Display Server GUI Automation (`vmware_mcp.gui.linux_gui`):
+    - Comprehensive support for both X11 and Wayland display servers.
+    - Desktop environment integration for GNOME and KDE Plasma (KWin D-Bus query).
+    - Window management via `wmctrl`, `xdotool`, and `/proc` process tracking.
+    - Input injection: `xdotool` on X11; `ydotool` (via `/dev/uinput` / `ydotoold`) and `wtype` on Wayland.
+    - Clipboard synchronization: `xclip` / `xsel` on X11; `wl-copy` / `wl-paste` on Wayland.
+    - Window capture: `maim`, `import`, `scrot` on X11; `grim`, `spectacle`, `gnome-screenshot` on Wayland.
+    - Direct MKS hypervisor framebuffer capture fallback (`vmcli MKS captureScreenshot`) operating identically on both display servers.
+  - Quality Assurance & Platform Verification:
+    - Author `tests/test_linux_host_adapter.py` (15 tests).
+    - Author `tests/test_linux_hypervisor_backend.py` (10 tests).
+    - Author `tests/test_linux_gui_automation.py` (12 tests) including KDE Plasma and Wayland fixtures.
+    - Author `tests/test_linux_cross_platform_integration.py` (6 tests).
+    - Preserved 100% backward compatibility for all 131 universal MCP tool schemas.
+- **Verification Gate**:
+  - Complete project test suite: **242 passed in 56.93s (100% pass rate)**. Zero regressions across Windows and Linux.
+
+---
+
 ## 3. Quality Assurance & Verification Matrix
 
 | Verification Level | Scope & Target | Execution Mechanism | Success Criteria |

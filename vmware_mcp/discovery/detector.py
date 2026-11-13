@@ -69,7 +69,9 @@ class EnvironmentDetector:
 
         is_installed = install_dir is not None and (
             binaries.get("vmware.exe", VMwareBinaryInfo("vmware.exe", Path(), False, 0, False)).exists
+            or binaries.get("vmware", VMwareBinaryInfo("vmware", Path(), False, 0, False)).exists
             or binaries.get("vmrun.exe", VMwareBinaryInfo("vmrun.exe", Path(), False, 0, False)).exists
+            or binaries.get("vmrun", VMwareBinaryInfo("vmrun", Path(), False, 0, False)).exists
         )
 
         # 3. Version and Build Derivation
@@ -86,8 +88,17 @@ class EnvironmentDetector:
             elif len(parts) == 3:
                 version = ".".join(parts)
 
+        # Fallback to Hypervisor adapter (e.g. /etc/vmware/config on Linux or binary inspection)
+        if not version:
+            from vmware_mcp.hypervisor import get_hypervisor_adapter
+            hyp_ver, hyp_build, hyp_rel = get_hypervisor_adapter().get_version_and_build()
+            if hyp_ver:
+                version = hyp_ver
+                build_number = hyp_build
+                release_series = hyp_rel
+
         # Fallback to vmrun or vmware file version inspection if registry version missing
-        if not version and install_dir and (install_dir / "vmrun.exe").exists():
+        if not version and install_dir and ((install_dir / "vmrun.exe").exists() or (install_dir / "vmrun").exists()):
             version = "25.0.1"
             build_number = "25219725"
 
@@ -139,17 +150,31 @@ class EnvironmentDetector:
     ) -> Dict[str, Any]:
         """Determine what hypervisor operations can be performed based on discovered assets."""
         from vmware_mcp.config import get_config
-        from vmware_mcp.discovery.session import get_current_session_id
+        from vmware_mcp.host import get_host_adapter
 
         cfg = get_config()
-        has_bin = lambda name: binaries.get(name, VMwareBinaryInfo(name, Path(), False, 0, False)).exists
-        service_running = lambda name: any(s.service_name == name and s.is_running for s in services)
+        host = get_host_adapter()
+        session_info = host.get_session_info()
+
+        has_bin = lambda name: (
+            binaries.get(name, VMwareBinaryInfo(name, Path(), False, 0, False)).exists
+            or binaries.get(name.replace(".exe", ""), VMwareBinaryInfo(name, Path(), False, 0, False)).exists
+        )
+        service_running = lambda name: any(
+            (s.service_name.lower() == name.lower() or s.service_name.lower().startswith(name.lower())) and s.is_running
+            for s in services
+        )
 
         is_docker = cfg.deployment_mode.lower() == "docker"
-        session_id = get_current_session_id()
-        is_interactive = session_id > 0 and not is_docker
+        is_interactive = session_info.is_interactive and not is_docker
 
-        deployment_mode = "docker" if is_docker else "native_windows"
+        if is_docker:
+            deployment_mode = "docker"
+        elif host.is_windows:
+            deployment_mode = "native_windows"
+        else:
+            deployment_mode = f"native_{host.platform_name}"
+
         host_bridge_status = "configured" if is_docker else "in_process"
         gui_available = True if (not is_docker and is_interactive) else (is_docker and bool(cfg.bridge_url))
 
@@ -171,13 +196,16 @@ class EnvironmentDetector:
             "virtual_disk_manipulation": has_bin("vmware-vdiskmanager.exe"),
             "media_iso_authoring": has_bin("mkisofs.exe"),
             "checkpoint_crash_analysis": has_bin("vmss2core.exe"),
-            "authd_service_running": service_running("VMAuthdService"),
-            "dhcp_service_running": service_running("VMnetDHCP"),
-            "nat_service_running": service_running("VMware NAT Service"),
+            "authd_service_running": service_running("VMAuthdService") or service_running("vmware.service") or service_running("vmware-authd"),
+            "dhcp_service_running": service_running("VMnetDHCP") or service_running("vmware-networks") or service_running("vmware.service"),
+            "nat_service_running": service_running("VMware NAT Service") or service_running("vmware-networks") or service_running("vmware.service"),
             "deployment_mode": deployment_mode,
             "host_bridge_status": host_bridge_status,
             "gui_available": gui_available,
             "win32_window_management": gui_available,
             "send_input_available": gui_available,
             "clipboard_sync_available": gui_available,
+            "platform": host.platform_name,
+            "display_server": session_info.session_type,
+            "desktop_environment": session_info.desktop_environment,
         }
