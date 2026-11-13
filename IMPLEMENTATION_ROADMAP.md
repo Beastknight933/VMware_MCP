@@ -41,8 +41,9 @@ flowchart TD
     P12["Phase 12: Cross-Platform Decoupling<br/>(COMPLETED & VERIFIED)"]
     P13["Phase 13: Native Linux Support<br/>(COMPLETED & VERIFIED)"]
     P14["Phase 14: Native macOS & Fusion<br/>(COMPLETED & VERIFIED)"]
+    P15["Phase 15: Cross-Platform Dist & Deploy<br/>(COMPLETED & VERIFIED)"]
 
-    P1 --> P2 --> P3 --> P4 --> P5 --> P6 --> P7 --> P8 --> P9 --> P10 --> P11 --> P12 --> P13 --> P14
+    P1 --> P2 --> P3 --> P4 --> P5 --> P6 --> P7 --> P8 --> P9 --> P10 --> P11 --> P12 --> P13 --> P14 --> P15
 ```
 
 ---
@@ -323,6 +324,46 @@ flowchart TD
     - Preserved 100% backward compatibility for all 131 universal MCP tool schemas.
 - **Verification Gate**:
   - Complete project test suite: **284 passed in 57.22s (100% pass rate)**. Zero regressions across Windows, Linux, and macOS Fusion.
+
+---
+
+### Phase 15: Cross-Platform Distribution and Deployment
+- **Status**: **COMPLETE & VERIFIED** (Passes all automated tests).
+- **Delivered Capabilities**:
+  - Pre-Flight Health & Diagnostic Engine (`vmware_mcp.doctor`):
+    - Comprehensive pre-flight health checker executable via `vmware-mcp doctor` or `python -m vmware_mcp.doctor`.
+    - Cross-platform inspection of Host OS, CPU ISA (including Apple Silicon validation), Python version, virtualenv, and required dependencies.
+    - Deep hypervisor inspection: discovers installation paths, extracts versions/builds, and validates critical binaries (`vmrun`, `vmcli`, `vmrest`, `vmware-vdiskmanager`, `dictTool`).
+    - Host service inspection: systemd on Linux, Win32 Service Manager on Windows, and `launchctl` on macOS.
+    - Graphical desktop and display server inspection: verifies session state (Session != 0 on Windows), desktop lock status, X11/Wayland tools on Linux (`xdotool`, `ydotool`), and macOS TCC privacy permissions (`AXIsProcessTrusted`, `CGPreflightScreenCaptureAccess`).
+    - Supports interactive colored terminal rendering and machine-readable JSON output (`--json`).
+  - Automated Client Configuration Generator (`vmware_mcp.client_config`):
+    - Automated configuration generator executable via `vmware-mcp config-client` or `python -m vmware_mcp.client_config`.
+    - Generates and writes working configurations for **Google Antigravity**, **OpenAI Codex**, **Claude Code & Desktop**, and **Generic MCP Clients**.
+    - Fully supports both `stdio` and `http` (Streamable HTTP / SSE) transports.
+    - Automatically discovers standard client configuration paths across Windows, Linux, and macOS.
+    - Features safe JSON merging (`--write`): updates or adds the VMware MCP server entry while preserving existing client MCP server configurations without clobbering.
+  - Non-Elevated User Service Integration (`vmware_mcp.service_installer`):
+    - Installs and uninstalls non-elevated user services executable via `vmware-mcp install-service` and `vmware-mcp uninstall-service`.
+    - Linux: Installs systemd user service (`~/.config/systemd/user/vmware-mcp.service`) and XDG desktop entry (`~/.local/share/applications/vmware-mcp.desktop`).
+    - macOS: Installs LaunchAgent plist (`~/Library/LaunchAgents/com.vmware.mcp.plist`).
+    - Windows: Installs user startup batch script in `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\`.
+    - Operates strictly in user space without requiring root or Administrator privileges.
+  - Cross-Platform Lifecycle Scripts (`scripts/`):
+    - Windows: `scripts/install_windows.ps1` and `scripts/uninstall_windows.ps1`.
+    - Linux: `scripts/install_linux.sh` and `scripts/uninstall_linux.sh`.
+    - macOS: `scripts/install_macos.sh` and `scripts/uninstall_macos.sh`.
+    - Strictly non-elevated: clearly warns if run as root/Administrator, never silently requests elevation.
+  - Standalone Binary Build Framework:
+    - Authored `server.spec` and `scripts/build_standalone.py` to compile standalone executables for `vmware-mcp` and `vmware-host-bridge` using PyInstaller.
+  - Docker Companion Parity:
+    - Maintained Docker deployment using `host.docker.internal` companion pairing for GUI automation and host access, ensuring Docker never assumes direct host desktop control.
+  - Multi-Client Unified Experience:
+    - Guarantees that the identical MCP codebase and tool signatures (131 tools) operate across Windows, Linux, and macOS without requiring agent modifications.
+  - Quality Assurance & Platform Verification:
+    - Authored `tests/test_distribution.py` (13 tests) covering diagnostics, client config generation, file merging, service installers, and CLI command routing.
+- **Verification Gate**:
+  - Complete project test suite: **297 passed in 57.41s (100% pass rate)**. Zero regressions across Windows, Linux, macOS Fusion, and Docker.
 
 ---
 

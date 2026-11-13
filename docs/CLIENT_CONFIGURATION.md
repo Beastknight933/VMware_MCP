@@ -1,23 +1,50 @@
-# Universal VMware Workstation MCP: Client Configuration Guide
+# Universal VMware Desktop Hypervisor MCP: Client Configuration Guide
+## Multi-Client & Cross-Platform Connection Guide (Windows, Linux, macOS & Docker)
 
-This document provides verified configuration files and connection instructions for integrating the Universal VMware Workstation MCP Server with modern AI agent clients:
+This document provides verified configuration files and automated setup instructions for integrating the **Universal VMware Desktop Hypervisor MCP Server** with modern AI agent clients:
 
 1. **Google Antigravity**
 2. **OpenAI Codex**
-3. **Claude Code / Claude Desktop**
+3. **Claude Code & Claude Desktop**
 4. **Generic MCP Clients (stdio & Streamable HTTP / SSE)**
 
-The server adheres strictly to the official Model Context Protocol (MCP) standard without proprietary or agent-specific vendor locks.
+> [!TIP]
+> **Unified Agent Contract**: The same MCP server and tool interface (131 registered tools) are shared across Windows, Linux, macOS, and Docker. Your AI agent does not need different implementations or tool definitions when migrating between operating systems.
 
 ---
 
-## 1. Google Antigravity
+## 1. Automated Configuration Generator (`config-client`)
 
-Google Antigravity supports both Native Windows execution (stdio) and Docker containerized execution (Streamable HTTP).
+The server includes an automated configuration generator that can preview or directly install client configurations into their standard locations across Windows, Linux, and macOS:
 
-### Mode A: Native Windows Deployment (Recommended for Local Machine)
-Place the following in your Antigravity workspace or global configuration (`~/.antigravity/mcp_config.json`):
+```bash
+# Automatically write configuration for Google Antigravity (stdio):
+vmware-mcp config-client --client antigravity --transport stdio --write
 
+# Automatically write configuration for Claude Desktop (stdio):
+vmware-mcp config-client --client claude --transport stdio --write
+
+# Automatically write configuration for OpenAI Codex (stdio):
+vmware-mcp config-client --client codex --transport stdio --write
+
+# Generate Streamable HTTP / SSE configuration on custom port:
+vmware-mcp config-client --client antigravity --transport http --port 8000
+```
+
+When using `--write`, the generator safely merges the `vmware` entry into your existing configuration without deleting or overwriting other configured MCP servers.
+
+---
+
+## 2. Google Antigravity
+
+Google Antigravity supports both local execution (stdio) and continuous HTTP / SSE daemon execution.
+
+### Standard Configuration File Locations:
+- **Windows**: `%USERPROFILE%\.antigravity\mcp_config.json`
+- **Linux**: `~/.antigravity/mcp_config.json`
+- **macOS**: `~/.antigravity/mcp_config.json`
+
+### Mode A: Native Stdio (Recommended for Local Machine)
 ```json
 {
   "mcpServers": {
@@ -25,24 +52,25 @@ Place the following in your Antigravity workspace or global configuration (`~/.a
       "command": "python",
       "args": ["-m", "vmware_mcp", "--transport", "stdio"],
       "env": {
-        "VMWARE_MCP_DEPLOYMENT_MODE": "native_windows",
-        "VMWARE_MCP_LOG_LEVEL": "INFO",
-        "PYTHONUNBUFFERED": "1"
+        "PYTHONUNBUFFERED": "1",
+        "VMWARE_MCP_LOG_LEVEL": "INFO"
       }
     }
   }
 }
 ```
+*(Tip: Replace `"python"` with the absolute path to your virtual environment interpreter if not globally activated, e.g. `/home/user/VMware_MCP/.venv/bin/python` or `C:\\Users\\user\\VMware_MCP\\.venv\\Scripts\\python.exe`).*
 
-### Mode B: Docker Container Deployment
-When running the MCP server inside Docker (`docker compose up -d`):
+### Mode B: Streamable HTTP / SSE (Local Daemon or Docker Container)
+When running as a background service (`vmware-mcp install-service`) or in Docker (`docker compose up -d`):
 
 ```json
 {
   "mcpServers": {
     "vmware": {
       "url": "http://127.0.0.1:8000/mcp",
-      "description": "Universal VMware Workstation Pro MCP Server"
+      "transport": "sse",
+      "description": "Universal VMware Desktop Hypervisor MCP Server"
     }
   }
 }
@@ -50,53 +78,24 @@ When running the MCP server inside Docker (`docker compose up -d`):
 
 ---
 
-## 2. OpenAI Codex
+## 3. OpenAI Codex
 
-OpenAI Codex interfaces with Model Context Protocol servers through its configuration file (`~/.codex/config.json`).
+OpenAI Codex interfaces with Model Context Protocol servers through its configuration file.
 
-### Mode A: Native Windows (stdio)
+### Standard Configuration File Locations:
+- **Windows**: `%USERPROFILE%\.codex\config.json`
+- **Linux**: `~/.codex/config.json`
+- **macOS**: `~/.codex/config.json`
+
+### Mode A: Native Stdio
 ```json
 {
   "mcpServers": {
-    "vmware-workstation": {
-      "command": "python",
-      "args": ["-m", "vmware_mcp", "--transport", "stdio"],
-      "env": {
-        "VMWARE_MCP_DEPLOYMENT_MODE": "native_windows",
-        "VMWARE_MCP_LOG_LEVEL": "INFO"
-      }
-    }
-  }
-}
-```
-
-### Mode B: Docker Container (Streamable HTTP)
-```json
-{
-  "mcpServers": {
-    "vmware-workstation": {
-      "url": "http://127.0.0.1:8000/mcp"
-    }
-  }
-}
-```
-
----
-
-## 3. Claude Code & Claude Desktop
-
-### Claude Desktop Configuration
-File location on Windows: `%APPDATA%\Claude\claude_desktop_config.json`
-
-```json
-{
-  "mcpServers": {
-    "vmware-workstation": {
+    "vmware": {
       "command": "python",
       "args": ["-m", "vmware_mcp", "--transport", "stdio"],
       "env": {
         "PYTHONUNBUFFERED": "1",
-        "VMWARE_MCP_DEPLOYMENT_MODE": "native_windows",
         "VMWARE_MCP_LOG_LEVEL": "INFO"
       }
     }
@@ -104,26 +103,62 @@ File location on Windows: `%APPDATA%\Claude\claude_desktop_config.json`
 }
 ```
 
-### Claude Code CLI Command
-To add the server dynamically to Claude Code:
-
-**Native Windows**:
-```bash
-claude mcp add vmware -- python -m vmware_mcp --transport stdio
-```
-
-**Docker Container**:
-```bash
-claude mcp add vmware --transport sse http://127.0.0.1:8000/mcp
+### Mode B: Streamable HTTP / SSE
+```json
+{
+  "mcpServers": {
+    "vmware": {
+      "url": "http://127.0.0.1:8000/mcp",
+      "transport": "sse"
+    }
+  }
+}
 ```
 
 ---
 
-## 4. Generic MCP Clients
+## 4. Claude Code & Claude Desktop
 
-Any client supporting JSON-RPC 2.0 over standard I/O (stdio) or Streamable HTTP / Server-Sent Events (SSE) can connect to the server.
+### Claude Desktop Configuration File Locations:
+- **Windows**: `%APPDATA%\Claude\claude_desktop_config.json`
+- **Linux**: `~/.config/Claude/claude_desktop_config.json`
+- **macOS**: `~/Library/Application Support/Claude/claude_desktop_config.json`
 
-### Stdio JSON-RPC Configuration
+### Mode A: Stdio Configuration
+```json
+{
+  "mcpServers": {
+    "vmware": {
+      "command": "python",
+      "args": ["-m", "vmware_mcp", "--transport", "stdio"],
+      "env": {
+        "PYTHONUNBUFFERED": "1",
+        "VMWARE_MCP_LOG_LEVEL": "INFO"
+      }
+    }
+  }
+}
+```
+
+### Mode B: Streamable HTTP / SSE Configuration
+```json
+{
+  "mcpServers": {
+    "vmware": {
+      "url": "http://127.0.0.1:8000/mcp",
+      "transport": "sse"
+    }
+  }
+}
+```
+
+---
+
+## 5. Generic MCP Clients
+
+Any client conforming to the Model Context Protocol specification can interact with the server.
+
+### Standard I/O (stdio) Command
 ```json
 {
   "command": "python",
@@ -134,20 +169,14 @@ Any client supporting JSON-RPC 2.0 over standard I/O (stdio) or Streamable HTTP 
 }
 ```
 
-### Streamable HTTP / SSE Endpoint
-```
-http://127.0.0.1:8000/mcp
-```
-
-### Health Check & Liveness Probe
-```
-GET http://127.0.0.1:8000/health
-GET http://127.0.0.1:8000/ping
-```
+### Streamable HTTP Endpoints
+- **MCP SSE Protocol**: `http://127.0.0.1:8000/mcp`
+- **Health Check**: `GET http://127.0.0.1:8000/health`
+- **Liveness Ping**: `GET http://127.0.0.1:8000/ping`
 
 ---
 
-## 5. Verification & Client Lifecycle Testing
+## 6. Programmatic Verification with Official MCP Python SDK
 
 You can verify connection and tool discovery from any Python environment using the official `mcp` client SDK:
 
@@ -173,21 +202,22 @@ async def test_mcp_client():
             print(f"Discovered {len(tools.tools)} VMware tools")
 
             # 3. Execute Tool Call
-            result = await session.call_tool("vmware_hypervisor_diagnostics", {})
-            print("Diagnostics Output:", result.content[0].text[:200])
+            result = await session.call_tool("vmware_health", {})
+            print("Health Output:", result.content[0].text[:200])
 
 asyncio.run(test_mcp_client())
 ```
 
 ---
 
-## 6. Structured Error Handling
+## 7. Structured Error Taxonomy
 
-All tools return structured MCP errors conforming to the domain error taxonomy:
+All tools return structured MCP errors conforming to domain taxonomy:
 - `ERR_NOT_FOUND`: VM or file does not exist.
-- `ERR_INVALID_STATE`: VM is already running or powered off.
+- `ERR_INVALID_STATE`: VM is already running, suspended, or powered off.
 - `ERR_AUTHENTICATION`: In-guest credentials invalid.
-- `ERR_UNSUPPORTED_CAPABILITY`: Requested feature requires the Windows Host Bridge.
-- `ERR_PATH_TRAVERSAL`: VMX path violates allowed root containment boundaries.
-
-Clients receive structured error metadata in `CallToolResult(isError=True)` containing the machine-readable error code, human-readable message, and actionable remediation steps.
+- `ERR_ARCHITECTURE_INCOMPATIBLE`: Attempting to run x86 VM on Apple Silicon ARM64 host.
+- `ERR_MACOS_PERMISSION_DENIED`: Missing macOS Accessibility or Screen Recording privacy permission.
+- `ERR_DESKTOP_LOCKED`: Host desktop is locked during interactive GUI coordinate injection.
+- `ERR_UNSUPPORTED_CAPABILITY`: Requested feature requires the Host Bridge or is unsupported by hypervisor.
+- `ERR_PATH_TRAVERSAL`: VMX or storage path violates allowed root containment boundaries.

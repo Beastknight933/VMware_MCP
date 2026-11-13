@@ -196,3 +196,29 @@ The macOS backend operates natively against VMware Fusion installations on Apple
 | **Apple Silicon (`arm64`)** | x86 / x86_64 (`i386`, `amd64`) | ❌ **NO** | Blocked with `ERR_ARCHITECTURE_INCOMPATIBLE` |
 | **Intel macOS (`x86_64`)** | x86 / x86_64 (`i386`, `amd64`) | ✅ **YES** | Native VT-x hardware-assisted execution |
 | **Intel macOS (`x86_64`)** | ARM64 (`arm64`, `aarch64`) | ❌ **NO** | Blocked with `ERR_ARCHITECTURE_INCOMPATIBLE` |
+
+---
+
+## 6. Distribution, Packaging & Multi-Client Parity (Phase 15)
+
+The server provides a unified, cross-platform distribution framework ensuring zero difference in AI agent implementations across Windows, Linux, and macOS:
+
+### Multi-Client Parity Matrix
+
+| AI Agent Client | Standard Config Location | Transport | Windows | Linux | macOS | Docker |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **Google Antigravity** | `~/.antigravity/mcp_config.json` | stdio / HTTP | ✅ Native | ✅ Native | ✅ Native | ✅ HTTP/SSE |
+| **OpenAI Codex** | `~/.codex/config.json` | stdio / HTTP | ✅ Native | ✅ Native | ✅ Native | ✅ HTTP/SSE |
+| **Claude Code & Desktop** | AppData / ~/.config / Application Support | stdio / HTTP | ✅ Native | ✅ Native | ✅ Native | ✅ HTTP/SSE |
+| **Generic MCP Clients** | Any JSON-RPC 2.0 Client | stdio / HTTP | ✅ Native | ✅ Native | ✅ Native | ✅ HTTP/SSE |
+
+### Distribution & Service Integration
+
+| Subsystem | Windows Mechanism | Linux Mechanism | macOS Mechanism | Non-Elevated Guarantee |
+| :--- | :--- | :--- | :--- | :--- |
+| **Automated Installer** | `scripts/install_windows.ps1` | `scripts/install_linux.sh` | `scripts/install_macos.sh` | ✅ Installs into user context |
+| **User Background Service**| User Startup Batch / Task | `systemd --user` unit | `LaunchAgent` plist | ✅ Runs in user session (not root/Session 0) |
+| **Desktop Launcher** | Start Menu Shortcut | XDG `.desktop` launcher | Application bundle / Terminal | ✅ User menu integration |
+| **Pre-Flight Diagnostics** | `vmware-mcp doctor` | `vmware-mcp doctor` | `vmware-mcp doctor` | ✅ Unified health report |
+| **Config Generation** | `vmware-mcp config-client` | `vmware-mcp config-client` | `vmware-mcp config-client` | ✅ Safe JSON merging |
+| **Clean Uninstaller** | `scripts/uninstall_windows.ps1` | `scripts/uninstall_linux.sh` | `scripts/uninstall_macos.sh` | ✅ Complete cleanup |

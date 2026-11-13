@@ -321,7 +321,7 @@ The codebase enforces strict modular boundaries:
 
 ---
 
-## 9. Cross-Platform Desktop Hypervisor Architecture (Phases 12, 13 & 14)
+## 9. Cross-Platform Desktop Hypervisor Architecture (Phases 12, 13, 14 & 15)
 
 Beginning in Phase 12 and fully realized across Phases 13 and 14, the platform implements a 3-tier decoupling architecture supporting Windows, Linux, and macOS (VMware Fusion) as native first-class host operating systems:
 
@@ -388,3 +388,35 @@ Beginning in Phase 12 and fully realized across Phases 13 and 14, the platform i
 6. **Init System Parity**: Real-time service inspection queries systemd units on Linux, Win32 Service Manager on Windows, and `launchctl list` on macOS.
 7. **Unified Credential Security**: Credentials utilize Windows Credential Manager on Windows, Secret Service/keyring on Linux, and macOS Keychain Services on Darwin.
 8. **Universal Tool Surface Invariance**: All 131 tool signatures remain 100% identical and compatible across Windows, Linux, macOS, and containerized deployments.
+
+---
+
+## 10. Cross-Platform Distribution and Deployment Architecture (Phase 15)
+
+Phase 15 establishes an automated, non-elevated cross-platform distribution system for Windows, Linux, macOS, and Docker:
+
+```
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│                      Distribution & Client Integration Architecture                    │
+└───────────────────────────────────────────┬────────────────────────────────────────────┘
+                                            │
+        ┌───────────────────────────────────┼───────────────────────────────────┐
+        ▼                                   ▼                                   ▼
+┌───────────────────────────────┐   ┌───────────────────────────────┐   ┌───────────────────────────────┐
+│     Pre-Flight Doctor         │   │   Client Config Generator     │   │   Non-Elevated User Daemon    │
+│    (`vmware_mcp.doctor`)      │   │ (`vmware_mcp.client_config`)  │   │(`vmware_mcp.service_installer`)│
+├───────────────────────────────┤   ├───────────────────────────────┤   ├───────────────────────────────┤
+│ • Host OS & ISA Validation    │   │ • Google Antigravity          │   │ • Linux: systemd user unit    │
+│ • Python 3.10+ & Virtualenv   │   │ • OpenAI Codex                │   │   (~/.config/systemd/user/)   │
+│ • Hypervisor & CLI Binaries   │   │ • Claude Code & Desktop       │   │ • macOS: LaunchAgent plist    │
+│ • Background Services Status  │   │ • Generic JSON-RPC Manifests  │   │   (~/Library/LaunchAgents/)   │
+│ • GUI & TCC Privacy Checks    │   │ • Safe JSON file merging      │   │ • Windows: User Startup batch │
+│ • Docker Companion Pairing    │   │ • Dual Transport (stdio/HTTP) │   │   (%APPDATA%/.../Startup/)    │
+└───────────────────────────────┘   └───────────────────────────────┘   └───────────────────────────────┘
+```
+
+### Core Distribution Guarantees:
+1. **Zero Silent Elevation**: All components install and run within non-elevated user space (`~/.local`, `~/Library`, `%APPDATA%`). No `sudo` or Administrator privileges are silently requested.
+2. **Interactive Session Integrity**: GUI automation is explicitly restricted to interactive desktop user sessions (never Session 0 or headless root daemons).
+3. **Safe Multi-Client Merging**: The configuration generator dynamically discovers standard client paths and updates or appends the VMware server entry without destroying or modifying existing client-configured tools.
+4. **Standalone Portability**: PyInstaller specifications (`server.spec`, `bridge.spec`) allow generating standalone self-contained binaries for environments where Python runtimes cannot be installed.
