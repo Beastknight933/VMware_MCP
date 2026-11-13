@@ -3,8 +3,8 @@
 [![Architecture](https://img.shields.io/badge/Architecture-Modular%20Multi--Engine-blue.svg)](ARCHITECTURE.md)
 [![Compatibility](https://img.shields.io/badge/Target-VMware%20Workstation%2025H2-green.svg)](COMPATIBILITY.md)
 [![Protocol](https://img.shields.io/badge/Protocol-Model%20Context%20Protocol%20(MCP)-orange.svg)](API_REFERENCE.md)
-[![Tests](https://img.shields.io/badge/Tests-72%20Passing-brightgreen.svg)](tests/)
-[![Tools](https://img.shields.io/badge/Tools-63%20Exposed-purple.svg)](API_REFERENCE.md)
+[![Tests](https://img.shields.io/badge/Tests-82%20Passing-brightgreen.svg)](tests/)
+[![Tools](https://img.shields.io/badge/Tools-88%20Exposed-purple.svg)](API_REFERENCE.md)
 [![License](https://img.shields.io/badge/License-Apache%202.0-lightgrey.svg)](LICENSE)
 
 A comprehensive, client-independent, production-grade Model Context Protocol (MCP) server providing deep hypervisor control, automated provisioning, virtual hardware configuration, guest OS operations, and diagnostics for **VMware Workstation Pro 25H2** on Windows hosts.
@@ -28,7 +28,7 @@ python -m pip install -r requirements.txt
 # Run server over standard stdio
 python -m vmware_mcp
 
-# Or run automated test suite (72 tests passing)
+# Or run automated test suite (82 tests passing)
 python -m pytest -v
 ```
 
@@ -36,9 +36,9 @@ Full setup instructions for Windows, environment variables, and client configs (
 
 ---
 
-## 🛠️ Implemented Subsystems (63 Tools)
+## 🛠️ Implemented Subsystems (88 Tools)
 
-### 1. Foundational Discovery & Diagnostics (Phase 1)
+### 1. Foundational Discovery & Diagnostics (Phase 1 - 7 Tools)
 - `vmware_health`: Full health inspection of installation, essential services, binaries, and WHP coexistence.
 - `vmware_detect_installation`: Inspects Windows Registry and filesystem to resolve VMware Workstation install directory and binaries.
 - `vmware_get_version`: Queries hypervisor product version (25.0.1), build number (25219725), and series (25H2).
@@ -47,13 +47,13 @@ Full setup instructions for Windows, environment variables, and client configs (
 - `vmware_get_host_information`: Host platform metrics, WHP mode, and active running VMs.
 - `vmware_get_diagnostics`: Aggregated diagnostic state, audit log size, and system recommendations.
 
-### 2. VM Lifecycle, Provisioning & Snapshots (Phase 2)
+### 2. VM Lifecycle, Provisioning & Snapshots (Phase 2 - 23 Tools)
 - **Lifecycle & Execution**: `vm_power_on`, `vm_power_off`, `vm_restart`, `vm_suspend`, `vm_resume`, `vm_pause`, `vm_unpause`, `vm_open_gui`, `vm_close_gui`.
 - **Inventory & Inspection**: `vm_list`, `vm_get_info`, `vm_get_state`, `vm_get_config`, `vm_register`, `vm_unregister`.
 - **Provisioning**: `vm_create` (Hardware Version 22), `vm_clone` (full and linked clones), `vm_delete` (with confirmation token safety).
 - **Snapshot Management**: `vm_snapshot_list`, `vm_snapshot_create`, `vm_snapshot_revert`, `vm_snapshot_delete`, `vm_snapshot_rename`.
 
-### 3. Virtual Hardware & VMX Configuration Management (Phase 3)
+### 3. Virtual Hardware & VMX Configuration Management (Phase 3 - 33 Tools)
 - **Compute & Memory**: `hw_get_cpu`, `hw_set_cpu`, `hw_get_memory`, `hw_set_memory`.
 - **Firmware & Compatibility**: `hw_get_firmware`, `hw_set_firmware`, `hw_get_compatibility`, `hw_set_compatibility`.
 - **Storage & Disks**: `hw_list_controllers`, `hw_set_controller`, `hw_list_disks`, `hw_attach_disk`, `hw_detach_disk`, `hw_create_and_attach_disk`, `hw_expand_disk`.
@@ -63,14 +63,23 @@ Full setup instructions for Windows, environment variables, and client configs (
 - **Peripherals & Shared Folders**: `hw_configure_usb`, `hw_configure_serial`, `hw_configure_parallel`, `hw_list_shared_folders`, `hw_configure_shared_folder`, `hw_remove_shared_folder`.
 - **Direct VMX Mutation**: `vm_set_config_entry`, `vm_remove_config_entry` (atomic updates via native `dictTool.exe` with automatic backup and post-verification).
 
+### 4. In-Guest Operating System Automation (Phase 4 - 25 Tools)
+- **Readiness & Diagnostics**: `guest_check_readiness` (diagnoses VMware Tools, IP, SSH, WinRM, and missing prerequisites).
+- **Encrypted Credential Profiles**: `guest_set_credential` (AES-128-CBC Fernet encryption, strictly isolated from host), `guest_list_credentials` (redacted), `guest_remove_credential`.
+- **Command & Script Execution**: `guest_exec` (Linux and Windows, working dir, arguments, captured stdout/stderr, exit code), `guest_exec_script` (multi-line scripts).
+- **Process Supervision**: `guest_start_process` (asynchronous background execution), `guest_poll_process` (job polling), `guest_list_processes` (PID, owner, cmdline), `guest_kill_process`.
+- **Filesystem & Transfers**: `guest_copy_to`, `guest_copy_from`, `guest_read_file`, `guest_write_file`, `guest_list_directory`, `guest_create_directory`, `guest_delete_file`, `guest_delete_directory`.
+- **System Administration**: `guest_get_os_info`, `guest_get_ip_address`, `guest_get_disk_usage`, `guest_list_users`, `guest_list_services`.
+- **VMware Tools Management**: `guest_tools_status`, `guest_tools_install`.
+
 ---
 
-## 🔒 Configuration Engine Guarantees
+## 🔒 Security & Architecture Guarantees
+- **Strict Credential Isolation**: Hypervisor/host credentials and guest OS accounts are never mixed. All guest passwords and keys are encrypted using AES-128-CBC and scrubbed from all logs.
+- **Multi-Backend In-Guest Routing**: Primary communication flows directly through hypervisor-level VMware Tools (`vmrun`), with transparent fallback to SSH (`paramiko`) or WinRM (`PowerShell Remoting`) when network ports are available.
 - **Never Blindly Rewrites**: Uses VMware 25H2 `dictTool.exe` as a first-class mutation engine, preserving unrelated lines, casing, and format.
-- **Power-State Validation**: Rejects offline-only key modifications (such as firmware, controller virtual device, SCSI changes) while the VM is running.
-- **Hot-Add Validation**: Enforces VMware Workstation hot-add rules (requires `vcpu.hotadd` / `mem.hotadd`; disallows unsupported hot-reduction).
-- **Dry-Run Mode**: Every hardware modification tool supports `dry_run=True`, generating a detailed structured diff preview (`ChangePreviewResult`) without disk writes.
-- **Automatic Backups**: Creates timestamped backups in `<vm_folder>/backups/` before any applied modification.
+- **Dry-Run Mode**: Every hardware and configuration tool supports `dry_run=True` with detailed change previews.
+- **Automatic Backups**: Creates timestamped backups before any persistent configuration changes.
 
 ---
 
@@ -78,7 +87,7 @@ Full setup instructions for Windows, environment variables, and client configs (
 
 1. [ARCHITECTURE.md](file:///c:/Users/gaumi/Documents/GitHub/VMware_MCP/ARCHITECTURE.md) - System architecture, multi-engine design, Mermaid sequence diagrams, state machines, and verification protocol.
 2. [CAPABILITY_MATRIX.md](file:///c:/Users/gaumi/Documents/GitHub/VMware_MCP/CAPABILITY_MATRIX.md) - Exhaustive empirical matrix mapping 72 VMware operations across REST, CLI, VMX, Guest, Host, and GUI layers.
-3. [API_REFERENCE.md](file:///c:/Users/gaumi/Documents/GitHub/VMware_MCP/API_REFERENCE.md) - Complete JSON Schema specification of all 63 exposed MCP tools.
+3. [API_REFERENCE.md](file:///c:/Users/gaumi/Documents/GitHub/VMware_MCP/API_REFERENCE.md) - Complete JSON Schema specification of all 88 exposed MCP tools.
 4. [COMPATIBILITY.md](file:///c:/Users/gaumi/Documents/GitHub/VMware_MCP/COMPATIBILITY.md) - Deep comparative analysis of VMware Workstation 25H2 vs 26H1, Hyper-V/WHP coexistence, and Linux guest support.
 5. [SECURITY_MODEL.md](file:///c:/Users/gaumi/Documents/GitHub/VMware_MCP/SECURITY_MODEL.md) - Privilege separation, path traversal containment, credential hygiene, and structured JSONL audit logging.
 6. [IMPLEMENTATION_ROADMAP.md](file:///c:/Users/gaumi/Documents/GitHub/VMware_MCP/IMPLEMENTATION_ROADMAP.md) - 7-phase roadmap, milestone gates, and quality assurance framework.

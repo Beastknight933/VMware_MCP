@@ -1,10 +1,10 @@
 # UNIVERSAL VMWARE WORKSTATION MCP: COMPLETE API REFERENCE
 
-This document provides the formal Model Context Protocol (MCP) tool specifications for the **Universal VMware Workstation MCP Server** (Phase 1, Phase 2, and Phase 3). All tools accept structured JSON arguments and return verified JSON payloads.
+This document provides the formal Model Context Protocol (MCP) tool specifications for the **Universal VMware Workstation MCP Server** across Phases 1, 2, 3, and 4. All tools accept structured JSON arguments and return verified JSON payloads.
 
 ---
 
-## 1. Summary of Exposed Tools (63 Tools)
+## 1. Summary of Exposed Tools (88 Tools Total)
 
 ### Foundational Discovery & Diagnostics (Phase 1 - 7 Tools)
 1. `vmware_detect_installation`: Detects installation paths, product codes, registry keys, and available binary executables.
@@ -85,149 +85,140 @@ This document provides the formal Model Context Protocol (MCP) tool specificatio
 62. `vm_set_config_entry`: Safely sets or updates an arbitrary VMX key using `dictTool` with backup, validation, and verification.
 63. `vm_remove_config_entry`: Safely removes an arbitrary configuration key from the VMX file using `dictTool`.
 
+### In-Guest Operating System Automation (Phase 4 - 25 Tools)
+64. `guest_check_readiness`: Evaluates VMware Tools state, IP reachability, SSH, WinRM, and diagnoses missing prerequisites.
+65. `guest_set_credential`: Stores encrypted guest OS credentials in the isolated credential vault (never outputs secrets).
+66. `guest_list_credentials`: Lists stored guest credential profiles with passwords safely redacted.
+67. `guest_remove_credential`: Removes a stored guest credential profile from the vault.
+68. `guest_exec`: Executes an arbitrary command in a Linux or Windows guest with working directory, stdout, stderr, and exit code.
+69. `guest_exec_script`: Executes an arbitrary multi-line script (bash, sh, PowerShell, or batch) in the guest OS.
+70. `guest_start_process`: Starts an asynchronous background command in the guest and returns an operation polling job ID.
+71. `guest_poll_process`: Polls status, exit code, stdout, and stderr of an asynchronous background job.
+72. `guest_list_processes`: Lists running processes inside the guest with PIDs, owners, and command lines.
+73. `guest_kill_process`: Terminates an in-guest process by PID.
+74. `guest_get_os_info`: Inspects guest operating system distribution, kernel, architecture, and hostname.
+75. `guest_get_ip_address`: Retrieves guest IP address via VMware Tools or passive DHCP lease correlation.
+76. `guest_get_disk_usage`: Inspects in-guest partition capacity, mount points, and available disk space.
+77. `guest_list_users`: Inspects user accounts inside the guest OS.
+78. `guest_list_services`: Inspects active system services (systemd / Windows Services) in the guest OS.
+79. `guest_copy_to`: Transfers a file from the host filesystem into the guest virtual machine filesystem.
+80. `guest_copy_from`: Transfers a file from the guest virtual machine filesystem to the host filesystem.
+81. `guest_read_file`: Reads text content of a file inside the guest filesystem.
+82. `guest_write_file`: Creates or updates text files inside the guest filesystem.
+83. `guest_list_directory`: Lists directory contents inside the guest filesystem.
+84. `guest_create_directory`: Creates a directory inside the guest filesystem.
+85. `guest_delete_file`: Deletes a file inside the guest filesystem.
+86. `guest_delete_directory`: Deletes a directory inside the guest filesystem.
+87. `guest_tools_status`: Inspects VMware Tools execution status (`running`, `installed`, `uninstalled`).
+88. `guest_tools_install`: Mounts the VMware Tools installation ISO image in the guest virtual optical drive.
+
 ---
 
-## 2. Tool Parameter & Schema Details
+## 2. In-Guest Operation Architecture
 
-### VM Identification Principle
-All VM operations accept a flexible `identifier` argument:
-- Full path to `.vmx` file (e.g. `C:\Users\gaumi\Documents\Virtual Machines\Ubuntu 64-bit\Ubuntu 64-bit.vmx`).
-- Registered GUI Display Name (e.g. `Ubuntu 64-bit`, case-insensitive).
-- VM UUID (e.g. `56 4d 0a 70 1b a7 cb 55-a4 0e 23 27 33 c3 bf 7c`).
-- Relative folder name inside default VMs directory.
+### A. Isolated Credential Vault
+- Hypervisor credentials and guest OS accounts are strictly separated.
+- Passwords are encrypted at rest using AES-128-CBC / HMAC-SHA256 (via Fernet).
+- Profile lookups resolve automatically by VM name or VMX path binding.
+- Logs and tool returns redact all passwords and private key data.
 
-### Dry-Run & Change Previews
-All virtual hardware modification tools support `dry_run=true`. When `dry_run` is enabled, the tool performs full syntax, topology, dependency, and power-state validation, producing a `ChangePreviewResult` containing:
-- `dry_run`: `true`
-- `applied`: `false`
-- `valid`: `true` or `false`
-- `changes`: List of specific keys with `old_value`, `new_value`, and `action` (`add`, `update`, `remove`, `unchanged`).
-- `warnings`: Actionable warnings (e.g. recommended RAM boundaries, controller activation notices).
-- `errors`: Blocker messages (e.g. attempting to change firmware while VM is running, invalid CPU divisor).
+### B. Multi-Backend In-Guest Routing
+Operations route dynamically based on availability:
+1. **VMware Tools (`vmrun`)**: Direct hypervisor channel operating without requiring open network ports or firewalls.
+   - Command output capture using atomic redirection wrappers (`/tmp/mcp_out_*.txt` / `%TEMP%\mcp_out_*.txt`).
+   - Asynchronous job execution with `-noWait` and marker polling.
+2. **SSH (`paramiko`)**: Network-level channel for Linux/Windows guests over port 22.
+3. **WinRM (`PowerShell Remoting`)**: Native remoting channel for Windows guests over port 5985.
 
 ---
 
-### `hw_get_cpu` & `hw_set_cpu`
-Inspect and configure CPU topology and nested virtualization.
-- **Parameters (`hw_set_cpu`)**:
+## 3. Tool Details: In-Guest Execution
+
+### `guest_check_readiness`
+Evaluates full in-guest readiness.
+- **Parameters**:
+  - `identifier` (string, required): VM display name, UUID, or `.vmx` path.
+- **Response**:
+  ```json
+  {
+    "vmx_path": "C:\\Virtual Machines\\CachyOS\\CachyOS.vmx",
+    "display_name": "CachyOS",
+    "power_state": "on",
+    "tools_installed": true,
+    "tools_running": true,
+    "tools_status": "running",
+    "ip_address": "192.168.126.130",
+    "ssh_available": true,
+    "winrm_available": false,
+    "available_backends": ["tools", "ssh"],
+    "recommended_backend": "tools",
+    "is_ready_for_interaction": true,
+    "missing_prerequisites": [],
+    "remediation_steps": []
+  }
+  ```
+
+---
+
+### `guest_exec`
+Executes an arbitrary command inside a guest OS with stdout, stderr, and exit code capture.
+- **Parameters**:
   - `identifier` (string, required): VM identifier.
-  - `vcpus` (integer, optional): Total virtual CPUs (must be divisible by `cores_per_socket`).
-  - `cores_per_socket` (integer, optional): Virtual cores per socket.
-  - `hotadd` (boolean, optional): Enable CPU hot-add while VM is powered on.
-  - `vhv_enabled` (boolean, optional): Enable Intel VT-x/AMD-V nested hardware virtualization.
-  - `vpmc_enabled` (boolean, optional): Enable virtual CPU performance monitoring counters.
-  - `dry_run` (boolean, optional, default: `false`): Preview changes without modifying configuration.
-  - `force` (boolean, optional, default: `false`): Bypass non-fatal validation warnings.
+  - `command` (string, required): Executable or shell command.
+  - `args` (list of strings, optional): Command arguments.
+  - `working_dir` (string, optional): Working directory inside guest.
+  - `profile_name` (string, optional): Stored credential profile.
+  - `username` (string, optional): Ad-hoc username.
+  - `password` (string, optional): Ad-hoc password.
+  - `backend` (string, optional, default: `"auto"`): `"auto"`, `"tools"`, `"ssh"`, `"winrm"`.
+  - `timeout_sec` (float, optional, default: `60.0`): Execution timeout.
+- **Response**:
+  ```json
+  {
+    "success": true,
+    "exit_code": 0,
+    "stdout": "Linux cachyos-vm 6.13.0-cachyos x86_64\n",
+    "stderr": "",
+    "duration_ms": 312.4,
+    "command": "uname -a",
+    "backend": "tools"
+  }
+  ```
 
 ---
 
-### `hw_get_memory` & `hw_set_memory`
-Inspect and configure virtual machine RAM capacity.
-- **Parameters (`hw_set_memory`)**:
+### `guest_start_process` & `guest_poll_process`
+Asynchronous process launch and status polling.
+- **Parameters (`guest_start_process`)**:
   - `identifier` (string, required): VM identifier.
-  - `memory_mb` (integer, required): RAM allocated in MB (must be >= 4MB, recommended multiple of 4).
-  - `hotadd` (boolean, optional): Enable RAM hot-add while VM is powered on.
-  - `dry_run` (boolean, optional, default: `false`): Preview changes without writing to disk.
+  - `command` (string, required): Long-running command.
+- **Response (`guest_start_process`)**:
+  ```json
+  {
+    "job_id": "job_a1b2c3d4",
+    "status": "started",
+    "command": "apt-get update"
+  }
+  ```
+- **Parameters (`guest_poll_process`)**:
+  - `job_id` (string, required): Job identifier.
+- **Response (`guest_poll_process` when completed)**:
+  ```json
+  {
+    "job_id": "job_a1b2c3d4",
+    "status": "completed",
+    "exit_code": 0,
+    "stdout": "Hit:1 http://archive.ubuntu.com/ubuntu ...",
+    "stderr": "",
+    "success": true
+  }
+  ```
 
 ---
 
-### `hw_get_firmware` & `hw_set_firmware`
-Inspect and configure boot firmware, Secure Boot, and virtual TPM.
-- **Parameters (`hw_set_firmware`)**:
+### `guest_copy_to` & `guest_copy_from`
+Bidirectional host-to-guest file transfer.
+- **Parameters (`guest_copy_to`)**:
   - `identifier` (string, required): VM identifier.
-  - `firmware` (string, optional, enum: `["bios", "efi"]`): Firmware type.
-  - `secure_boot` (boolean, optional): Enable UEFI Secure Boot (automatically configures `firmware="efi"`).
-  - `vtpm` (boolean, optional): Enable virtual Trusted Platform Module.
-  - `dry_run` (boolean, optional, default: `false`): Preview changes.
-
----
-
-### `hw_list_disks`, `hw_attach_disk` & `hw_detach_disk`
-Inspect, attach, and detach virtual hard disks.
-- **Parameters (`hw_attach_disk`)**:
-  - `identifier` (string, required): VM identifier.
-  - `node` (string, required): Storage bus node (`scsi0:0`, `nvme0:0`, `sata0:0`, `ide0:0`).
-  - `vmdk_path` (string, required): Path to `.vmdk` file.
-  - `mode` (string, optional, default: `"persistent"`): `persistent`, `independent-persistent`, `independent-nonpersistent`.
-  - `dry_run` (boolean, optional, default: `false`): Preview changes.
-
----
-
-### `hw_create_and_attach_disk` & `hw_expand_disk`
-Provisions brand new virtual disks and expands existing disk capacity using `vmware-vdiskmanager`.
-- **Parameters (`hw_create_and_attach_disk`)**:
-  - `identifier` (string, required): VM identifier.
-  - `node` (string, required): Target storage node (e.g. `scsi0:1`).
-  - `size_gb` (float, required): Disk capacity in Gigabytes.
-  - `adapter_type` (string, optional, default: `"lsilogic"`): Adapter architecture (`lsilogic`, `ide`, `buslogic`).
-  - `disk_type` (integer, optional, default: `0`): `0` = single growable, `1` = split growable, `2` = preallocated.
-  - `filename` (string, optional): Custom VMDK path (defaults to auto-generated path in VM directory).
-  - `dry_run` (boolean, optional, default: `false`): Preview operation.
-
----
-
-### `hw_attach_iso` & `hw_eject_iso`
-Mount and eject ISO disc images on optical CD/DVD drives.
-- **Parameters (`hw_attach_iso`)**:
-  - `identifier` (string, required): VM identifier.
-  - `node` (string, required): Target optical drive node (e.g. `sata0:1`, `ide1:0`).
-  - `iso_path` (string, required): Path to `.iso` disk image.
-  - `start_connected` (boolean, optional, default: `true`): Connect at boot.
-  - `autodetect` (boolean, optional, default: `false`): Auto-detect physical drive media.
-
----
-
-### `hw_list_network_adapters` & `hw_set_network_adapter`
-Inspect and configure virtual network adapters (vNICs).
-- **Parameters (`hw_set_network_adapter`)**:
-  - `identifier` (string, required): VM identifier.
-  - `index` (integer, optional, default: `0`): Adapter index (`0` for `ethernet0`, up to `9`).
-  - `connection_type` (string, optional, enum: `["nat", "bridged", "hostonly", "custom"]`): Network mode.
-  - `vnet` (string, optional): Specific VMnet binding (e.g. `vmnet1`, `vmnet8`).
-  - `virtual_dev` (string, optional, enum: `["e1000", "e1000e", "vmxnet3"]`): Driver model.
-  - `mac_address_type` (string, optional, enum: `["generated", "static"]`): MAC allocation mode.
-  - `mac_address` (string, optional): Static MAC address (format `00:50:56:XX:XX:XX`).
-  - `start_connected` (boolean, optional): Connect at power on.
-  - `wake_on_pck_recv` (boolean, optional): Wake-on-LAN.
-
----
-
-### `hw_get_display` & `hw_set_display`
-Inspect and configure 3D graphics acceleration, VRAM, and monitor count.
-- **Parameters (`hw_set_display`)**:
-  - `identifier` (string, required): VM identifier.
-  - `enable_3d` (boolean, optional): Enable hardware 3D acceleration.
-  - `vram_mb` (integer, optional): VRAM size in MB (32MB to 8192MB).
-  - `num_displays` (integer, optional): Number of monitors (1 to 4).
-
----
-
-### `hw_configure_usb`, `hw_configure_sound`, `hw_configure_serial`, `hw_configure_parallel`
-Configure peripheral devices.
-- `hw_configure_usb`: Configure USB `1.1`, `2.0`, `3.0`, or `3.1` (xHCI).
-- `hw_configure_sound`: Configure virtual audio card (`hdaudio` or `es1371`).
-- `hw_configure_serial`: Configure serial COM port (`pipe`, `file`, `device`, named pipes, yield on MSR).
-- `hw_configure_parallel`: Configure parallel LPT port (`file`, `device`).
-
----
-
-### `hw_configure_shared_folder` & `hw_remove_shared_folder`
-Configure Host-Guest Shared Folders (HGFS) with simultaneous offline VMX persistence and live runtime synchronization via `vmrun`.
-- **Parameters (`hw_configure_shared_folder`)**:
-  - `identifier` (string, required): VM identifier.
-  - `share_name` (string, required): Share name inside the guest.
-  - `host_path` (string, required): Host directory path.
-  - `guest_name` (string, optional): Mount name in guest.
-  - `read_only` (boolean, optional, default: `false`): Read-only permission.
-  - `enabled` (boolean, optional, default: `true`): Enable status.
-
----
-
-### `vm_set_config_entry` & `vm_remove_config_entry`
-Low-level atomic configuration tools using `dictTool` with timestamped automatic backups and validation.
-- **Parameters (`vm_set_config_entry`)**:
-  - `identifier` (string, required): VM identifier.
-  - `key` (string, required): VMX configuration key name.
-  - `value` (string, required): Value string.
-  - `dry_run` (boolean, optional, default: `false`): Preview change.
-  - `force` (boolean, optional, default: `false`): Bypass non-fatal validation warnings.
+  - `host_path` (string, required): Path on host filesystem.
+  - `guest_path` (string, required): Path on guest filesystem.
