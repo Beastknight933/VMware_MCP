@@ -66,26 +66,34 @@ class ServicesListResponse(BaseToolResponse):
 class CapabilityFlags(BaseModel):
     """Dictionary of supported capabilities and available tools."""
 
-    vmrun_available: bool
-    vmcli_available: bool
-    dict_tool_available: bool
-    vmrest_available: bool
-    vdiskmanager_available: bool
-    vmss2core_available: bool
-    mkisofs_available: bool
-    seven_zip_available: bool
-    vnetlib_available: bool
-    headless_power_control: bool
-    snapshot_management: bool
-    guest_script_execution: bool
-    safe_vmx_dict_mutation: bool
-    mks_headless_screenshot: bool
-    virtual_disk_manipulation: bool
-    media_iso_authoring: bool
-    checkpoint_crash_analysis: bool
-    authd_service_running: bool
-    dhcp_service_running: bool
-    nat_service_running: bool
+    vmrun_available: bool = False
+    vmcli_available: bool = False
+    dict_tool_available: bool = False
+    vmrest_available: bool = False
+    vdiskmanager_available: bool = False
+    vmss2core_available: bool = False
+    mkisofs_available: bool = False
+    seven_zip_available: bool = False
+    vnetlib_available: bool = False
+    headless_power_control: bool = False
+    snapshot_management: bool = False
+    guest_script_execution: bool = False
+    safe_vmx_dict_mutation: bool = False
+    mks_headless_screenshot: bool = False
+    virtual_disk_manipulation: bool = False
+    media_iso_authoring: bool = False
+    checkpoint_crash_analysis: bool = False
+    authd_service_running: bool = False
+    dhcp_service_running: bool = False
+    nat_service_running: bool = False
+
+    # Dual Deployment & Windows Host Bridge Metadata (Phase 9 & 10)
+    deployment_mode: str = Field(default="native_windows", description="'native_windows' or 'docker'")
+    host_bridge_status: str = Field(default="in_process", description="'in_process', 'connected', or 'disconnected'")
+    gui_available: bool = Field(default=True, description="Whether Win32 GUI automation is available")
+    win32_window_management: bool = Field(default=True, description="Whether Win32 window handles can be inspected and manipulated")
+    send_input_available: bool = Field(default=True, description="Whether Win32 SendInput keyboard and mouse injection is available")
+    clipboard_sync_available: bool = Field(default=True, description="Whether Win32 clipboard read and write is available")
 
 
 class CapabilitiesResponse(BaseToolResponse):

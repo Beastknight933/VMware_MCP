@@ -146,11 +146,13 @@ def register_discovery_tools(server: Any) -> None:
 
             summary = (
                 f"VMware Workstation {env.version or 'Unknown'} ({env.release_series}). "
+                f"Deployment Mode: {caps.deployment_mode} (Host Bridge: {caps.host_bridge_status}). "
                 f"Engines available: "
                 f"dictTool={'Yes' if caps.dict_tool_available else 'No'}, "
                 f"vmcli={'Yes' if caps.vmcli_available else 'No'}, "
                 f"vmrun={'Yes' if caps.vmrun_available else 'No'}, "
-                f"vdiskmanager={'Yes' if caps.vdiskmanager_available else 'No'}. "
+                f"vdiskmanager={'Yes' if caps.vdiskmanager_available else 'No'}, "
+                f"GUI Automation={'Yes' if caps.gui_available else 'No'}. "
                 f"WHP Coexistence: {'Active' if env.hyperv_coexistence.whp_mode_active else 'Inactive'}."
             )
 

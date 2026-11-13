@@ -100,6 +100,40 @@ class VMwareMCPConfig(BaseSettings):
         description="Bind port when running under Streamable HTTP transport",
     )
 
+    # Deployment Mode & Windows Host Bridge Settings (Phase 9 & 10)
+    deployment_mode: str = Field(
+        default="native_windows",
+        description="Deployment mode: 'native_windows' (reference) or 'docker'",
+    )
+    bridge_url: str = Field(
+        default="http://127.0.0.1:8698",
+        description="URL for remote Windows Host Bridge when running in container mode",
+    )
+    bridge_pipe_name: str = Field(
+        default=r"\\.\pipe\vmware_mcp_bridge",
+        description="Windows Named Pipe path for local host bridge communication",
+    )
+    bridge_token: Optional[str] = Field(
+        default=None,
+        description="Pairing authentication token for Windows Host Bridge",
+    )
+    bridge_token_file: Path = Field(
+        default_factory=lambda: Path.home() / ".vmware_mcp" / "bridge_token.json",
+        description="Filesystem location for persistent bridge pairing token storage",
+    )
+    bridge_host: str = Field(
+        default="127.0.0.1",
+        description="Bind host for the Windows Host Bridge HTTP server",
+    )
+    bridge_port: int = Field(
+        default=8698,
+        description="Bind port for the Windows Host Bridge HTTP server",
+    )
+    bridge_timeout_sec: float = Field(
+        default=30.0,
+        description="Timeout in seconds for Host Bridge IPC calls",
+    )
+
 
 # Singleton instance
 _config_instance: Optional[VMwareMCPConfig] = None

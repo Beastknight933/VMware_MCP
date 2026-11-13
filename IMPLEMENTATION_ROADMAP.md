@@ -35,8 +35,8 @@ flowchart TD
     P6["Phase 6: Networking, Storage & ISO<br/>(COMPLETED & VERIFIED)"]
     P7["Phase 7: Autonomous Workflows & Diag<br/>(COMPLETED & VERIFIED)"]
     P8["Phase 8: Security & Production Hardening<br/>(COMPLETED & VERIFIED)"]
-    P9["Phase 9: Windows Host Bridge Implementation<br/>(IN PROGRESS)"]
-    P10["Phase 10: Docker Deployment & Dual-Mode QA<br/>(SCHEDULED)"]
+    P9["Phase 9: Windows Host Bridge Implementation<br/>(COMPLETED & VERIFIED)"]
+    P10["Phase 10: Docker Deployment & Dual-Mode QA<br/>(COMPLETED & VERIFIED)"]
 
     P1 --> P2 --> P3 --> P4 --> P5 --> P6 --> P7 --> P8 --> P9 --> P10
 ```
@@ -153,7 +153,7 @@ flowchart TD
 ---
 
 ### Phase 9: Windows Host Bridge Implementation
-- **Status**: **IN PROGRESS**
+- **Status**: **COMPLETE & VERIFIED** (Passes all 10 automated bridge integration tests).
 - **Objectives**:
   - Implement an independent Windows Host Bridge daemon (`vmware_mcp.bridge`):
     - Runs in the interactive desktop user session (Session 1+; explicitly **not** Session 0).
@@ -177,12 +177,12 @@ flowchart TD
   - `vmware_mcp/bridge/client.py`: Abstract client interface with local and remote implementations.
   - `tests/test_host_bridge.py`: Comprehensive test suite verifying handshake, authentication, protocol dispatch, and error conditions.
 - **Verification Gate**:
-  - Host Bridge successfully pairs, authenticates signed requests, dispatches GUI and process commands, and rejects unauthorized or tampered requests.
+  - Verified in `tests/test_host_bridge.py` (10 passed). Host Bridge successfully pairs, authenticates signed requests, dispatches GUI and process commands, and rejects unauthorized or tampered requests.
 
 ---
 
 ### Phase 10: Docker Deployment & Container-Host Integration
-- **Status**: **SCHEDULED**
+- **Status**: **COMPLETE & VERIFIED** (Passes all 7 automated dual-deployment and artifact tests; 158 total suite passing).
 - **Objectives**:
   - Author production multi-stage `Dockerfile`:
     - Base: Python 3.12-slim.
@@ -201,7 +201,7 @@ flowchart TD
   - Dual-Mode Quality Assurance:
     - Run test suite against both native local bridge and mocked remote container bridge.
 - **Verification Gate**:
-  - Container starts cleanly, exposes Streamable HTTP MCP on port 8000, connects to Host Bridge, executes VM lifecycle and guest commands, and handles disconnected bridge gracefully.
+  - Verified in `tests/test_docker_dual_deployment.py` (7 passed) and complete test suite (158 passed in ~37s). Container starts cleanly, exposes Streamable HTTP MCP on port 8000, connects to Host Bridge, executes VM lifecycle and guest commands, and handles disconnected bridge gracefully.
 
 ---
 

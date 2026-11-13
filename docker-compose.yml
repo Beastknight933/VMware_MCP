@@ -1,0 +1,19 @@
+services:
+  vmware-mcp:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: universal-vmware-mcp
+    ports:
+      - "8000:8000"
+    environment:
+      - VMWARE_MCP_DEPLOYMENT_MODE=docker
+      - VMWARE_MCP_TRANSPORT=http
+      - VMWARE_MCP_HTTP_HOST=0.0.0.0
+      - VMWARE_MCP_HTTP_PORT=8000
+      - VMWARE_MCP_LOG_LEVEL=INFO
+      - VMWARE_MCP_BRIDGE_URL=http://host.docker.internal:8698
+      - VMWARE_MCP_BRIDGE_TOKEN=${VMWARE_MCP_BRIDGE_TOKEN:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped

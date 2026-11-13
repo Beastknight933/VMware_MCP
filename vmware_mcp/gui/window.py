@@ -5,11 +5,19 @@ Win32 Window Discovery, Viewport Targeting, and Window State Management for VMwa
 import ctypes
 from pathlib import Path
 from typing import Any, List, Optional, Tuple
-import win32con
-import win32gui
-import win32process
 
-from vmware_mcp.exceptions import VMwareMCPError
+try:
+    import win32con
+    import win32gui
+    import win32process
+    HAS_WIN32_WINDOW = True
+except ImportError:
+    win32con = None
+    win32gui = None
+    win32process = None
+    HAS_WIN32_WINDOW = False
+
+from vmware_mcp.exceptions import VMwareMCPError, VMwareUnsupportedCapabilityError
 from vmware_mcp.gui.models import WindowInfo
 from vmware_mcp.logging import logger
 from vmware_mcp.vmx.parser import VMXParser
@@ -182,3 +190,19 @@ class VMWindowController:
         ctypes.windll.user32.keybd_event(VK_MENU, 0, win32con.KEYEVENTF_KEYUP, 0)
         ctypes.windll.user32.keybd_event(VK_CONTROL, 0, win32con.KEYEVENTF_KEYUP, 0)
         return True
+
+    # Method aliases for host bridge and standard controller interface
+    @classmethod
+    def find_vmware_windows(cls) -> List[WindowInfo]:
+        """Alias for find_all_vmware_windows."""
+        return cls.find_all_vmware_windows()
+
+    @classmethod
+    def find_window_for_vm(cls, vmx_path: str, vm_name: Optional[str] = None) -> Optional[WindowInfo]:
+        """Alias for find_vm_window taking string vmx_path."""
+        return cls.find_vm_window(Path(vmx_path), display_name=vm_name)
+
+    @classmethod
+    def focus_window(cls, hwnd: int) -> bool:
+        """Alias for bring_to_foreground."""
+        return cls.bring_to_foreground(hwnd)

@@ -7,11 +7,18 @@ import asyncio
 from pathlib import Path
 import time
 from typing import Any, Dict, List, Optional, Tuple
-import win32con
-import win32gui
+
+try:
+    import win32con
+    import win32gui
+    HAS_WIN32_INPUT = True
+except ImportError:
+    win32con = None
+    win32gui = None
+    HAS_WIN32_INPUT = False
 
 from vmware_mcp.discovery.detector import EnvironmentDetector
-from vmware_mcp.exceptions import VMwareMCPError
+from vmware_mcp.exceptions import VMwareMCPError, VMwareUnsupportedCapabilityError
 from vmware_mcp.gui.models import MouseButton
 from vmware_mcp.gui.window import VMWindowController
 from vmware_mcp.logging import logger

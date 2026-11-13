@@ -136,10 +136,22 @@ class EnvironmentDetector:
         cls,
         binaries: Dict[str, VMwareBinaryInfo],
         services: List[VMwareServiceInfo],
-    ) -> Dict[str, bool]:
+    ) -> Dict[str, Any]:
         """Determine what hypervisor operations can be performed based on discovered assets."""
+        from vmware_mcp.config import get_config
+        from vmware_mcp.discovery.session import get_current_session_id
+
+        cfg = get_config()
         has_bin = lambda name: binaries.get(name, VMwareBinaryInfo(name, Path(), False, 0, False)).exists
         service_running = lambda name: any(s.service_name == name and s.is_running for s in services)
+
+        is_docker = cfg.deployment_mode.lower() == "docker"
+        session_id = get_current_session_id()
+        is_interactive = session_id > 0 and not is_docker
+
+        deployment_mode = "docker" if is_docker else "native_windows"
+        host_bridge_status = "configured" if is_docker else "in_process"
+        gui_available = True if (not is_docker and is_interactive) else (is_docker and bool(cfg.bridge_url))
 
         return {
             "vmrun_available": has_bin("vmrun.exe"),
@@ -162,4 +174,10 @@ class EnvironmentDetector:
             "authd_service_running": service_running("VMAuthdService"),
             "dhcp_service_running": service_running("VMnetDHCP"),
             "nat_service_running": service_running("VMware NAT Service"),
+            "deployment_mode": deployment_mode,
+            "host_bridge_status": host_bridge_status,
+            "gui_available": gui_available,
+            "win32_window_management": gui_available,
+            "send_input_available": gui_available,
+            "clipboard_sync_available": gui_available,
         }

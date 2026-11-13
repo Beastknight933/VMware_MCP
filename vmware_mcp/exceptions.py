@@ -201,3 +201,83 @@ class VMwareServiceError(VMwareMCPError):
             details={"service_name": service_name, "current_state": current_state},
             remediation=remediation or f"Start the '{service_name}' service via Windows Services or net start {service_name}.",
         )
+
+
+class VMwareUnsupportedCapabilityError(VMwareMCPError):
+    """Raised when an operation is requested that cannot be fulfilled in the current deployment mode or without required host bridge."""
+
+    def __init__(
+        self,
+        capability: str,
+        deployment_mode: str = "docker",
+        details: Optional[Dict[str, Any]] = None,
+        remediation: Optional[str] = None,
+    ):
+        det = details or {}
+        det.update({"capability": capability, "deployment_mode": deployment_mode})
+        super().__init__(
+            message=f"Capability '{capability}' is unsupported in {deployment_mode} mode without an active Windows Host Bridge.",
+            code="ERR_UNSUPPORTED_CAPABILITY",
+            category="CAPABILITY",
+            details=det,
+            remediation=remediation or (
+                "Launch the Windows Host Bridge in an interactive Windows desktop user session "
+                "(`python -m vmware_mcp.bridge`) and provide the pairing token via VMWARE_MCP_BRIDGE_TOKEN."
+            ),
+        )
+
+
+class VMwareBridgeError(VMwareMCPError):
+    """Raised when communication with or execution on the Windows Host Bridge fails."""
+
+    def __init__(
+        self,
+        message: str,
+        code: str = "ERR_HOST_BRIDGE_ERROR",
+        details: Optional[Dict[str, Any]] = None,
+        remediation: Optional[str] = None,
+    ):
+        super().__init__(
+            message=message,
+            code=code,
+            category="BRIDGE",
+            details=details,
+            remediation=remediation or "Ensure the Windows Host Bridge daemon is running and reachable.",
+        )
+
+
+class VMwareBridgeAuthenticationError(VMwareBridgeError):
+    """Raised when Host Bridge pairing or HMAC request signature authentication fails."""
+
+    def __init__(
+        self,
+        message: str = "Host Bridge authentication failed: Invalid token or expired HMAC signature.",
+        details: Optional[Dict[str, Any]] = None,
+        remediation: Optional[str] = None,
+    ):
+        super().__init__(
+            message=message,
+            code="ERR_UNAUTHORIZED",
+            details=details,
+            remediation=remediation or "Verify that VMWARE_MCP_BRIDGE_TOKEN matches the token issued by the Host Bridge.",
+        )
+
+
+class VMwareSessionZeroError(VMwareBridgeError):
+    """Raised when GUI operations are attempted within a Windows Session 0 service context."""
+
+    def __init__(
+        self,
+        operation: str,
+        session_id: int = 0,
+        remediation: Optional[str] = None,
+    ):
+        super().__init__(
+            message=f"GUI operation '{operation}' rejected: Windows Session 0 isolation prevents desktop GUI interaction.",
+            code="ERR_SESSION_ZERO_ISOLATION",
+            details={"operation": operation, "session_id": session_id},
+            remediation=remediation or (
+                "The Windows Host Bridge must run as an interactive user-session process (Session 1+). "
+                "Do not run the Host Bridge as a Windows background Service."
+            ),
+        )
