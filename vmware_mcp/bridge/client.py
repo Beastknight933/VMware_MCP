@@ -18,6 +18,7 @@ from vmware_mcp.bridge.handlers.system_handler import SystemBridgeHandler
 from vmware_mcp.bridge.handlers.vmware_handler import VMwareBridgeHandler
 from vmware_mcp.bridge.pipe import NamedPipeBridgeClient, HAS_WIN32_PIPE
 from vmware_mcp.bridge.protocol import (
+    ERR_DESKTOP_LOCKED,
     ERR_SESSION_ZERO,
     ERR_TIMEOUT,
     ERR_UNAUTHORIZED,
@@ -28,6 +29,7 @@ from vmware_mcp.config import VMwareMCPConfig, get_config
 from vmware_mcp.exceptions import (
     VMwareBridgeAuthenticationError,
     VMwareBridgeError,
+    VMwareDesktopLockedError,
     VMwareMCPError,
     VMwareSecurityError,
     VMwareSessionZeroError,
@@ -440,6 +442,8 @@ class RemoteHostBridgeClient(HostBridgeClient):
 
             if err_code == ERR_SESSION_ZERO:
                 raise VMwareSessionZeroError(operation=method, details=err_data)
+            elif err_code == ERR_DESKTOP_LOCKED:
+                raise VMwareDesktopLockedError(operation=method, details=err_data)
             elif err_code == ERR_UNSUPPORTED_CAPABILITY:
                 raise VMwareUnsupportedCapabilityError(
                     capability=method,

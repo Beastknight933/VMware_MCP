@@ -36,9 +36,10 @@ flowchart TD
     P7["Phase 7: Autonomous Workflows & Diag<br/>(COMPLETED & VERIFIED)"]
     P8["Phase 8: Security & Production Hardening<br/>(COMPLETED & VERIFIED)"]
     P9["Phase 9: Windows Host Bridge Implementation<br/>(COMPLETED & VERIFIED)"]
-    P10["Phase 10: Docker Deployment & Dual-Mode QA<br/>(COMPLETED & VERIFIED)"]
+    P10["Phase 10: Docker Deployment & Client Config<br/>(COMPLETED & VERIFIED)"]
+    P11["Phase 11: Cross-Deployment Validation<br/>(COMPLETED & VERIFIED)"]
 
-    P1 --> P2 --> P3 --> P4 --> P5 --> P6 --> P7 --> P8 --> P9 --> P10
+    P1 --> P2 --> P3 --> P4 --> P5 --> P6 --> P7 --> P8 --> P9 --> P10 --> P11
 ```
 
 ---
@@ -212,7 +213,24 @@ flowchart TD
   - Dual-Mode Quality Assurance:
     - Run test suite against both native local bridge and container bridge client.
 - **Verification Gate**:
-    - Validated in `tests/test_docker_dual_deployment.py` (7 tests) and `tests/test_mcp_client_compatibility.py` (16 tests) with official `mcp.client.session.ClientSession`. Complete project test suite: **184 passed in ~50s (100% pass rate)**.
+  - Validated in `tests/test_docker_dual_deployment.py` (7 tests) and `tests/test_mcp_client_compatibility.py` (16 tests) with official `mcp.client.session.ClientSession`. Complete project test suite: **184 passed in ~50s (100% pass rate)**.
+
+---
+
+### Phase 11: Cross-Deployment Validation & Parity Audit
+- **Status**: **COMPLETE & VERIFIED** (Passes all automated tests).
+- **Delivered Capabilities**:
+  - Comprehensive Parity Test Suite: Author `tests/test_cross_deployment_validation.py` covering all 18 hypervisor categories with exact parameter and schema assertions.
+  - End-to-End Docker GUI Automation: Verifies Docker clients perform window discovery, viewport targeting, hardware scancode typing, and coordinate mouse clicks routed through the Windows Host Bridge.
+  - Edge Case & Environmental Constraints:
+    - VMware Stopped: Clean empty state reporting without unhandled exceptions.
+    - Desktop Locked: Enforces `ERR_DESKTOP_LOCKED` on Win32 input while maintaining headless MKS framebuffer capture.
+    - Session 0 Isolation: Enforces `ERR_SESSION_ZERO_ISOLATION` with actionable remediation.
+    - Inaccessible VM: Enforces `ERR_VM_NOT_FOUND` and `ERR_PATH_TRAVERSAL` across security boundaries.
+  - Resilience & Recovery: Verified automatic client retry and transparent connection recovery when the Windows Host Bridge stops and restarts.
+  - Parity Audit Report: Authored `docs/CROSS_DEPLOYMENT_PARITY_REPORT.md` documenting matrix results, permissions, and failure modes.
+- **Verification Gate**:
+  - Complete project test suite: **199 passed in 56.81s (100% pass rate)**. Zero regressions, 100% tool parity across runtimes.
 
 ---
 

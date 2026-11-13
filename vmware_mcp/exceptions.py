@@ -281,3 +281,23 @@ class VMwareSessionZeroError(VMwareBridgeError):
                 "Do not run the Host Bridge as a Windows background Service."
             ),
         )
+
+
+class VMwareDesktopLockedError(VMwareBridgeError):
+    """Raised when GUI input or screen capture is attempted while the Windows interactive desktop is locked."""
+
+    def __init__(
+        self,
+        operation: str,
+        details: Optional[Dict[str, Any]] = None,
+        remediation: Optional[str] = None,
+    ):
+        super().__init__(
+            message=f"Operation '{operation}' rejected: The host interactive Windows desktop is locked or switched to Winlogon.",
+            code="ERR_DESKTOP_LOCKED",
+            details=details,
+            remediation=remediation or (
+                "Unlock the Windows user desktop to enable Win32 input injection and GDI surface capture, "
+                "or utilize headless MKS framebuffer capture."
+            ),
+        )

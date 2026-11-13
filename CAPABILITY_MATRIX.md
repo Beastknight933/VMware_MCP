@@ -125,3 +125,13 @@ Every operation is classified by its primary underlying execution mechanism:
    - *Status*: **Unsupported in Disconnected Container Environments**.
    - *Rationale*: Win32 GUI automation (`gui_click`, `gui_move_mouse`, `PrintWindow`) operates against the Windows Desktop Window Manager (DWM). When running in a standalone Docker container without an active, paired Windows Host Bridge in an interactive user desktop session, Win32 coordinate injection cannot access the host desktop.
    - *Behavior*: The server detects the absence of the Host Bridge and returns structured `ERR_UNSUPPORTED_CAPABILITY` detailing that the Windows Host Bridge daemon must be launched in an interactive user session. It never simulates success.
+
+4. **Interactive Desktop Locked State**:
+   - *Status*: **Win32 GUI Input Rejected; Headless MKS Capture Operational**.
+   - *Rationale*: When the host desktop is locked (e.g. Win+L or lock screen), Windows switches the active desktop from `Default` to `Winlogon`. `OpenInputDesktop` fails, preventing Win32 `SendInput` coordinate injection.
+   - *Behavior*: The server detects the locked desktop state and raises structured `ERR_DESKTOP_LOCKED` for keyboard and mouse injection. Headless MKS screen capture (`vmcli MKS captureScreenshot`) operates directly against the hypervisor virtual display buffer and continues to function without DWM.
+
+5. **Windows Session 0 Isolation**:
+   - *Status*: **Strictly Rejected for GUI Automation**.
+   - *Rationale*: Windows Vista+ isolates non-interactive background services in Session 0 with no desktop or window access.
+   - *Behavior*: The bridge detects `session_id == 0` via `ProcessIdToSessionId` and raises structured `ERR_SESSION_ZERO_ISOLATION` with explicit remediation instructions.

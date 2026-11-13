@@ -20,6 +20,7 @@ from vmware_mcp.bridge.handlers.system_handler import SystemBridgeHandler
 from vmware_mcp.bridge.handlers.vmware_handler import VMwareBridgeHandler
 from vmware_mcp.bridge.pipe import NamedPipeServer, HAS_WIN32_PIPE
 from vmware_mcp.bridge.protocol import (
+    ERR_DESKTOP_LOCKED,
     ERR_INTERNAL_ERROR,
     ERR_INVALID_PARAMS,
     ERR_INVALID_REQUEST,
@@ -36,6 +37,7 @@ from vmware_mcp.bridge.session import get_current_session_id
 from vmware_mcp.config import VMwareMCPConfig, get_config
 from vmware_mcp.exceptions import (
     VMwareBridgeAuthenticationError,
+    VMwareDesktopLockedError,
     VMwareMCPError,
     VMwareSecurityError,
     VMwareSessionZeroError,
@@ -225,6 +227,8 @@ class WindowsHostBridgeServer:
             return make_error_response(req_id, ERR_INTERNAL_ERROR, f"Operation '{method_name}' was cancelled.")
         except VMwareSessionZeroError as e:
             return make_error_response(req_id, ERR_SESSION_ZERO, e.message, e.to_dict()["error"])
+        except VMwareDesktopLockedError as e:
+            return make_error_response(req_id, ERR_DESKTOP_LOCKED, e.message, e.to_dict()["error"])
         except VMwareUnsupportedCapabilityError as e:
             return make_error_response(req_id, ERR_UNSUPPORTED_CAPABILITY, e.message, e.to_dict()["error"])
         except VMwareSecurityError as e:

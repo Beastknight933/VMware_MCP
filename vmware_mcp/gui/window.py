@@ -109,8 +109,11 @@ class VMWindowController:
         """
         target_name = display_name
         if not target_name:
-            entries = VMXParser.parse_file(vmx_path)
-            target_name = entries.get("displayName", vmx_path.stem)
+            try:
+                entries = VMXParser.parse_file(vmx_path)
+                target_name = entries.get("displayName", vmx_path.stem)
+            except Exception:
+                target_name = vmx_path.stem
 
         target_name_lower = target_name.lower()
         windows = cls.find_all_vmware_windows()
@@ -301,3 +304,25 @@ class VMWindowController:
     def focus_window(cls, hwnd: int) -> bool:
         """Alias for bring_to_foreground."""
         return cls.bring_to_foreground(hwnd)
+
+    @classmethod
+    def is_desktop_locked(cls) -> bool:
+        """
+        Detect whether the Windows interactive desktop is currently locked.
+        Returns True if the desktop is locked or switched away to Winlogon, False otherwise.
+        """
+        if not HAS_WIN32_WINDOW:
+            return False
+        try:
+            user32 = ctypes.windll.user32
+            hdesk = user32.OpenInputDesktop(0, False, 0x0100)
+            if hdesk == 0:
+                err = ctypes.GetLastError()
+                if err in (5, 0):  # 5 = ERROR_ACCESS_DENIED
+                    return True
+            else:
+                user32.CloseDesktop(hdesk)
+                return False
+        except Exception:
+            pass
+        return False

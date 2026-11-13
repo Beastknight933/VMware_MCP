@@ -15,7 +15,11 @@ from vmware_mcp.gui.input import InputInjector
 from vmware_mcp.gui.models import MouseButton
 from vmware_mcp.gui.screenshot import ScreenshotEngine
 from vmware_mcp.gui.window import VMWindowController
-from vmware_mcp.exceptions import VMwareSessionZeroError, VMwareMCPError
+from vmware_mcp.exceptions import (
+    VMwareDesktopLockedError,
+    VMwareMCPError,
+    VMwareSessionZeroError,
+)
 from vmware_mcp.logging import logger
 from vmware_mcp.vm.resolver import VMResolver
 
@@ -30,11 +34,13 @@ class GUIBridgeHandler:
         self.display_controller = DisplayController
         self.clipboard_controller = ClipboardController
 
-    def _assert_interactive_session(self, operation: str) -> None:
-        """Verify that the bridge is running in an interactive session (Session 1+), not Session 0."""
+    def _assert_interactive_session(self, operation: str, allow_locked: bool = True) -> None:
+        """Verify that the bridge is running in an interactive session (Session 1+), not Session 0, and not locked if required."""
         sid = get_current_session_id()
         if sid == 0:
             raise VMwareSessionZeroError(operation=operation, session_id=sid)
+        if not allow_locked and self.window_controller.is_desktop_locked():
+            raise VMwareDesktopLockedError(operation=operation)
 
     async def list_windows(self, include_child_windows: bool = False) -> List[Dict[str, Any]]:
         """List all VMware-related top-level windows."""
@@ -150,7 +156,7 @@ class GUIBridgeHandler:
         Inject keyboard input via vmcli MKS or Win32 SendInput.
         Targets the specific VM surface.
         """
-        self._assert_interactive_session("send_keys")
+        self._assert_interactive_session("send_keys", allow_locked=False)
         p = Path(vmx_path)
 
         # If HWND not specified, attempt to bring VM window to foreground
@@ -182,7 +188,7 @@ class GUIBridgeHandler:
         Inject mouse events into the virtual machine guest display viewport.
         Coordinates (x, y) are relative to the guest viewport display surface.
         """
-        self._assert_interactive_session("send_mouse")
+        self._assert_interactive_session("send_mouse", allow_locked=False)
         p = Path(vmx_path)
 
         if hwnd:
