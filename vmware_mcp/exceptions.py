@@ -1,0 +1,153 @@
+"""
+Structured Exception Hierarchy and Error Taxonomy for VMware MCP.
+"""
+
+from typing import Any, Dict, Optional
+
+
+class VMwareMCPError(Exception):
+    """Base exception for all VMware MCP server errors with structured diagnostic payload."""
+
+    def __init__(
+        self,
+        message: str,
+        code: str = "ERR_GENERIC_VMWARE_ERROR",
+        category: str = "GENERAL",
+        details: Optional[Dict[str, Any]] = None,
+        remediation: Optional[str] = None,
+    ):
+        super().__init__(message)
+        self.message = message
+        self.code = code
+        self.category = category
+        self.details = details or {}
+        self.remediation = remediation or "Inspect host environment and logs for additional context."
+
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert exception into a standardized dictionary for MCP tool error responses."""
+        return {
+            "success": False,
+            "error": {
+                "code": self.code,
+                "category": self.category,
+                "message": self.message,
+                "details": self.details,
+                "remediation": self.remediation,
+            },
+        }
+
+
+class VMwareDiscoveryError(VMwareMCPError):
+    """Raised when VMware Workstation installation cannot be detected or verified."""
+
+    def __init__(
+        self,
+        message: str,
+        code: str = "ERR_VMWARE_NOT_FOUND",
+        details: Optional[Dict[str, Any]] = None,
+        remediation: Optional[str] = None,
+    ):
+        super().__init__(
+            message=message,
+            code=code,
+            category="DISCOVERY",
+            details=details,
+            remediation=remediation or "Ensure VMware Workstation Pro is installed and registry keys exist.",
+        )
+
+
+class VMwareBinaryNotFoundError(VMwareDiscoveryError):
+    """Raised when an essential VMware binary (e.g. vmrun, vmcli, dictTool) is missing."""
+
+    def __init__(
+        self,
+        binary_name: str,
+        searched_paths: Optional[list] = None,
+        remediation: Optional[str] = None,
+    ):
+        super().__init__(
+            message=f"Required VMware executable '{binary_name}' was not found.",
+            code="ERR_BINARY_NOT_FOUND",
+            details={"binary_name": binary_name, "searched_paths": searched_paths or []},
+            remediation=remediation or f"Verify that VMware Workstation includes {binary_name} and install path is intact.",
+        )
+
+
+class VMwareExecutionError(VMwareMCPError):
+    """Raised when a hypervisor CLI command fails or returns a non-zero exit code."""
+
+    def __init__(
+        self,
+        command: str,
+        exit_code: int,
+        stdout: str,
+        stderr: str,
+        remediation: Optional[str] = None,
+    ):
+        super().__init__(
+            message=f"Hypervisor command failed with exit code {exit_code}: {stderr.strip() or stdout.strip()}",
+            code="ERR_COMMAND_FAILED",
+            category="EXECUTION",
+            details={
+                "command": command,
+                "exit_code": exit_code,
+                "stdout": stdout,
+                "stderr": stderr,
+            },
+            remediation=remediation or "Review hypervisor command output and verify VM state.",
+        )
+
+
+class VMwareTimeoutError(VMwareMCPError):
+    """Raised when an operation exceeds its configured execution timeout."""
+
+    def __init__(
+        self,
+        command: str,
+        timeout_sec: float,
+        remediation: Optional[str] = None,
+    ):
+        super().__init__(
+            message=f"Hypervisor operation timed out after {timeout_sec:.1f} seconds: {command}",
+            code="ERR_OPERATION_TIMEOUT",
+            category="TIMEOUT",
+            details={"command": command, "timeout_sec": timeout_sec},
+            remediation=remediation or "Check if VM is hung, awaiting interactive GUI input, or under heavy host load.",
+        )
+
+
+class VMwareSecurityError(VMwareMCPError):
+    """Raised when a security guardrail (e.g. path traversal, unverified destruction) is violated."""
+
+    def __init__(
+        self,
+        message: str,
+        code: str = "ERR_SECURITY_VIOLATION",
+        details: Optional[Dict[str, Any]] = None,
+        remediation: Optional[str] = None,
+    ):
+        super().__init__(
+            message=message,
+            code=code,
+            category="SECURITY",
+            details=details,
+            remediation=remediation or "Ensure target paths reside within allowed virtual machine directories.",
+        )
+
+
+class VMwareServiceError(VMwareMCPError):
+    """Raised when an essential Windows service for VMware is stopped or unresponsive."""
+
+    def __init__(
+        self,
+        service_name: str,
+        current_state: str,
+        remediation: Optional[str] = None,
+    ):
+        super().__init__(
+            message=f"Required VMware Windows service '{service_name}' is not running (Current: {current_state}).",
+            code="ERR_SERVICE_NOT_RUNNING",
+            category="SERVICE",
+            details={"service_name": service_name, "current_state": current_state},
+            remediation=remediation or f"Start the '{service_name}' service via Windows Services or net start {service_name}.",
+        )

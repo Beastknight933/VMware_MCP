@@ -1,0 +1,102 @@
+"""
+Centralized Configuration for VMware MCP Server.
+"""
+
+from pathlib import Path
+from typing import List, Optional
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class VMwareMCPConfig(BaseSettings):
+    """Configuration options for VMware MCP Server with environment variable support."""
+
+    model_config = SettingsConfigDict(
+        env_prefix="VMWARE_MCP_",
+        case_sensitive=False,
+        extra="ignore",
+    )
+
+    # Server Identity
+    server_name: str = Field(default="universal-vmware-mcp", description="Name of the MCP server")
+    server_version: str = Field(default="0.1.0", description="Version of the MCP server")
+
+    # Paths & Directory Overrides
+    vmware_install_path: Optional[Path] = Field(
+        default=None,
+        description="Explicit override path to VMware Workstation installation directory",
+    )
+    default_vms_dir: Path = Field(
+        default_factory=lambda: Path.home() / "Documents" / "Virtual Machines",
+        description="Default directory where user VMs are stored",
+    )
+    allowed_roots: List[str] = Field(
+        default_factory=lambda: [
+            str(Path.home() / "Documents" / "Virtual Machines"),
+            str(Path.home() / "Virtual Machines"),
+            "C:\\Virtual Machines",
+            "D:\\Virtual Machines",
+        ],
+        description="Permitted root directory paths for virtual machine operations (path traversal guard)",
+    )
+
+    # Execution & Timeout Controls
+    default_timeout_sec: float = Field(
+        default=30.0,
+        description="Default timeout in seconds for hypervisor CLI commands",
+    )
+    extended_timeout_sec: float = Field(
+        default=120.0,
+        description="Extended timeout for heavy operations like VM boot or snapshot operations",
+    )
+    max_concurrent_processes: int = Field(
+        default=4,
+        description="Maximum concurrent subprocesses allowed",
+    )
+
+    # Logging & Audit
+    log_level: str = Field(
+        default="INFO",
+        description="Logging level (DEBUG, INFO, WARNING, ERROR, CRITICAL)",
+    )
+    audit_log_enabled: bool = Field(
+        default=True,
+        description="Whether to record structured JSONL audit logs of all tool executions",
+    )
+    audit_log_path: Path = Field(
+        default_factory=lambda: Path.home() / ".vmware_mcp" / "logs" / "audit.jsonl",
+        description="Filesystem location for the append-only audit log",
+    )
+
+    # Transport settings (for HTTP / SSE fallback)
+    transport: str = Field(
+        default="stdio",
+        description="Transport mode: 'stdio' or 'http'",
+    )
+    http_host: str = Field(
+        default="127.0.0.1",
+        description="Bind host when running under Streamable HTTP transport",
+    )
+    http_port: int = Field(
+        default=8000,
+        description="Bind port when running under Streamable HTTP transport",
+    )
+
+
+# Singleton instance
+_config_instance: Optional[VMwareMCPConfig] = None
+
+
+def get_config() -> VMwareMCPConfig:
+    """Retrieve or initialize the global configuration singleton."""
+    global _config_instance
+    if _config_instance is None:
+        _config_instance = VMwareMCPConfig()
+    return _config_instance
+
+
+def reset_config(new_config: Optional[VMwareMCPConfig] = None) -> VMwareMCPConfig:
+    """Reset or override configuration (primarily for testing)."""
+    global _config_instance
+    _config_instance = new_config or VMwareMCPConfig()
+    return _config_instance

@@ -1,0 +1,277 @@
+"""
+Virtual Machine Lifecycle and Power State Execution Engine.
+"""
+
+import asyncio
+from pathlib import Path
+import time
+from typing import Any, Dict, Optional
+
+from vmware_mcp.discovery.detector import EnvironmentDetector
+from vmware_mcp.exceptions import VMwareExecutionError, VMwareMCPError, VMwareSecurityError, VMwareTimeoutError
+from vmware_mcp.logging import logger
+from vmware_mcp.process import process_runner
+from vmware_mcp.vm.state import StateInspector
+
+
+class LifecycleEngine:
+    """Orchestrates power operations, graceful shutdowns, resets, and GUI visibility."""
+
+    @classmethod
+    def _require_vmrun(cls) -> Path:
+        env = EnvironmentDetector.detect()
+        bin_info = env.binaries.get("vmrun.exe")
+        if not bin_info or not bin_info.exists:
+            raise VMwareMCPError(
+                message="vmrun.exe is required for VM power operations but was not found.",
+                code="ERR_VMRUN_MISSING",
+                category="DEPENDENCY",
+            )
+        return bin_info.path
+
+    @classmethod
+    async def power_on(cls, vmx_path: Path, headless: bool = True) -> Dict[str, Any]:
+        """Power on virtual machine with pre-flight lock checks and state verification."""
+        vmrun_bin = cls._require_vmrun()
+        norm_path = vmx_path.resolve()
+
+        # 1. Pre-flight state inspection
+        state = await StateInspector.inspect(norm_path)
+        if state.power_state == "on":
+            return {
+                "success": True,
+                "vmx_path": str(norm_path),
+                "previous_state": "on",
+                "current_state": "on",
+                "message": f"Virtual machine '{state.display_name}' is already powered on.",
+                "verified": True,
+            }
+
+        # Check for active locks
+        if state.lock_info.is_locked and not state.lock_info.is_stale:
+            raise VMwareSecurityError(
+                message=f"Virtual machine '{state.display_name}' cannot be started because it is locked by active process PID {state.lock_info.active_processes}.",
+                code="ERR_VM_LOCKED",
+                details=state.lock_info.__dict__,
+                remediation="Ensure no other user or instance of VMware Workstation is currently running this VM.",
+            )
+
+        # 2. Execution
+        mode_flag = "nogui" if headless else "gui"
+        cmd = [str(vmrun_bin), "-T", "ws", "start", str(norm_path), mode_flag]
+        res = await process_runner.run(cmd, timeout=30.0, vmx_lock_target=str(norm_path))
+        if not res.success:
+            raise VMwareExecutionError(
+                command=res.command_str,
+                exit_code=res.exit_code,
+                stdout=res.stdout,
+                stderr=res.stderr,
+                remediation="Check vmware.log for hypervisor initialization errors or lock contentions.",
+            )
+
+        # 3. Post-execution verification (poll until 'on')
+        verified = False
+        for _ in range(15):
+            await asyncio.sleep(1.0)
+            new_state = await StateInspector.inspect(norm_path)
+            if new_state.power_state == "on":
+                verified = True
+                break
+
+        if not verified:
+            raise VMwareTimeoutError(
+                command=f"Verify power_on for {norm_path.name}",
+                timeout_sec=15.0,
+                remediation="Hypervisor accepted start command, but VM did not transition to 'on' state in time.",
+            )
+
+        logger.info(f"Successfully powered on VM '{state.display_name}' (headless={headless})")
+        return {
+            "success": True,
+            "vmx_path": str(norm_path),
+            "previous_state": state.power_state,
+            "current_state": "on",
+            "headless": headless,
+            "verified": True,
+        }
+
+    @classmethod
+    async def power_off(
+        cls,
+        vmx_path: Path,
+        mode: str = "soft",
+        timeout_sec: float = 60.0,
+    ) -> Dict[str, Any]:
+        """Power off virtual machine (graceful soft shutdown or forced hard power-cut)."""
+        vmrun_bin = cls._require_vmrun()
+        norm_path = vmx_path.resolve()
+
+        state = await StateInspector.inspect(norm_path)
+        if state.power_state == "off":
+            return {
+                "success": True,
+                "vmx_path": str(norm_path),
+                "previous_state": "off",
+                "current_state": "off",
+                "message": f"Virtual machine '{state.display_name}' is already powered off.",
+                "verified": True,
+            }
+
+        stop_mode = "soft" if mode.lower() == "soft" else "hard"
+        cmd = [str(vmrun_bin), "-T", "ws", "stop", str(norm_path), stop_mode]
+
+        res = await process_runner.run(cmd, timeout=timeout_sec, vmx_lock_target=str(norm_path))
+        if not res.success:
+            raise VMwareExecutionError(
+                command=res.command_str,
+                exit_code=res.exit_code,
+                stdout=res.stdout,
+                stderr=res.stderr,
+                remediation="If soft shutdown fails, verify VMware Tools or execute with mode='hard'.",
+            )
+
+        # Verification polling
+        verified = False
+        deadline = time.time() + timeout_sec
+        while time.time() < deadline:
+            await asyncio.sleep(1.0)
+            new_state = await StateInspector.inspect(norm_path)
+            if new_state.power_state == "off":
+                verified = True
+                break
+
+        if not verified:
+            raise VMwareTimeoutError(
+                command=f"Verify power_off for {norm_path.name}",
+                timeout_sec=timeout_sec,
+                remediation="Virtual machine did not finish shutting down within timeout period.",
+            )
+
+        logger.info(f"Successfully stopped VM '{state.display_name}' (mode={stop_mode})")
+        return {
+            "success": True,
+            "vmx_path": str(norm_path),
+            "previous_state": state.power_state,
+            "current_state": "off",
+            "mode": stop_mode,
+            "verified": True,
+        }
+
+    @classmethod
+    async def restart(cls, vmx_path: Path, mode: str = "soft") -> Dict[str, Any]:
+        """Reboot the virtual machine."""
+        vmrun_bin = cls._require_vmrun()
+        norm_path = vmx_path.resolve()
+        reset_mode = "soft" if mode.lower() == "soft" else "hard"
+
+        cmd = [str(vmrun_bin), "-T", "ws", "reset", str(norm_path), reset_mode]
+        res = await process_runner.run(cmd, timeout=30.0, vmx_lock_target=str(norm_path), check=True)
+
+        return {
+            "success": True,
+            "vmx_path": str(norm_path),
+            "mode": reset_mode,
+            "verified": res.success,
+        }
+
+    @classmethod
+    async def suspend(cls, vmx_path: Path, mode: str = "soft") -> Dict[str, Any]:
+        """Suspend virtual machine execution state to disk."""
+        vmrun_bin = cls._require_vmrun()
+        norm_path = vmx_path.resolve()
+        suspend_mode = "soft" if mode.lower() == "soft" else "hard"
+
+        cmd = [str(vmrun_bin), "-T", "ws", "suspend", str(norm_path), suspend_mode]
+        res = await process_runner.run(cmd, timeout=45.0, vmx_lock_target=str(norm_path), check=True)
+
+        # Verification
+        new_state = await StateInspector.inspect(norm_path)
+        return {
+            "success": True,
+            "vmx_path": str(norm_path),
+            "current_state": new_state.power_state,
+            "verified": new_state.power_state in ("suspended", "off"),
+        }
+
+    @classmethod
+    async def pause(cls, vmx_path: Path) -> Dict[str, Any]:
+        """Pause vCPU execution in memory."""
+        vmrun_bin = cls._require_vmrun()
+        norm_path = vmx_path.resolve()
+
+        state = await StateInspector.inspect(norm_path)
+        if state.power_state != "on":
+            raise VMwareMCPError(
+                message=f"Cannot pause VM in state '{state.power_state}'. Must be 'on'.",
+                code="ERR_INVALID_STATE_FOR_PAUSE",
+                category="STATE",
+            )
+
+        cmd = [str(vmrun_bin), "-T", "ws", "pause", str(norm_path)]
+        await process_runner.run(cmd, timeout=15.0, vmx_lock_target=str(norm_path), check=True)
+
+        new_state = await StateInspector.inspect(norm_path)
+        return {
+            "success": True,
+            "vmx_path": str(norm_path),
+            "current_state": new_state.power_state,
+            "verified": new_state.power_state == "paused",
+        }
+
+    @classmethod
+    async def unpause(cls, vmx_path: Path) -> Dict[str, Any]:
+        """Resume paused vCPU execution."""
+        vmrun_bin = cls._require_vmrun()
+        norm_path = vmx_path.resolve()
+
+        state = await StateInspector.inspect(norm_path)
+        if state.power_state != "paused":
+            raise VMwareMCPError(
+                message=f"Cannot unpause VM in state '{state.power_state}'. Must be 'paused'.",
+                code="ERR_INVALID_STATE_FOR_UNPAUSE",
+                category="STATE",
+            )
+
+        cmd = [str(vmrun_bin), "-T", "ws", "unpause", str(norm_path)]
+        await process_runner.run(cmd, timeout=15.0, vmx_lock_target=str(norm_path), check=True)
+
+        new_state = await StateInspector.inspect(norm_path)
+        return {
+            "success": True,
+            "vmx_path": str(norm_path),
+            "current_state": new_state.power_state,
+            "verified": new_state.power_state == "on",
+        }
+
+    @classmethod
+    async def open_gui(cls, vmx_path: Path) -> Dict[str, Any]:
+        """Launch the VMware Workstation graphical desktop window for target VM."""
+        env = EnvironmentDetector.detect()
+        vmware_bin = env.install_path / "vmware.exe" if env.install_path else None
+        if not vmware_bin or not vmware_bin.is_file():
+            raise VMwareMCPError("vmware.exe GUI binary not found on host.", code="ERR_VMWARE_GUI_MISSING")
+
+        norm_path = vmx_path.resolve()
+        # Non-blocking GUI launch
+        await asyncio.create_subprocess_exec(str(vmware_bin), str(norm_path))
+        return {
+            "success": True,
+            "vmx_path": str(norm_path),
+            "message": f"Launched VMware Workstation GUI window for {norm_path.name}",
+        }
+
+    @classmethod
+    async def close_gui(cls, vmx_path: Path) -> Dict[str, Any]:
+        """Request closure of target VM tab in VMware Workstation GUI."""
+        env = EnvironmentDetector.detect()
+        vmware_bin = env.install_path / "vmware.exe" if env.install_path else None
+        if not vmware_bin or not vmware_bin.is_file():
+            raise VMwareMCPError("vmware.exe GUI binary not found on host.", code="ERR_VMWARE_GUI_MISSING")
+
+        norm_path = vmx_path.resolve()
+        await process_runner.run([str(vmware_bin), "-q", str(norm_path)], timeout=10.0)
+        return {
+            "success": True,
+            "vmx_path": str(norm_path),
+            "message": f"Requested GUI close for {norm_path.name}",
+        }
