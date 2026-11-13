@@ -75,7 +75,26 @@ class VMWindowController:
 
     @classmethod
     def find_all_vmware_windows(cls) -> List[WindowInfo]:
-        """Enumerate all active VMware Workstation top-level windows."""
+        """Enumerate all active VMware top-level windows across Windows, Linux, and macOS."""
+        import sys
+        if sys.platform.startswith("darwin"):
+            import asyncio
+            from vmware_mcp.gui.macos_gui import MacOSGUIController
+            try:
+                return asyncio.run(MacOSGUIController.list_vmware_windows())
+            except Exception:
+                return []
+        elif sys.platform.startswith("linux"):
+            import asyncio
+            from vmware_mcp.gui.linux_gui import LinuxGUIController
+            try:
+                return asyncio.run(LinuxGUIController.list_vmware_windows())
+            except Exception:
+                return []
+
+        if not HAS_WIN32_WINDOW:
+            return []
+
         found: List[WindowInfo] = []
 
         def _enum_handler(hwnd: int, extra: Any) -> bool:
@@ -231,7 +250,23 @@ class VMWindowController:
 
     @classmethod
     def bring_to_foreground(cls, hwnd: int, viewport_hwnd: Optional[int] = None) -> bool:
-        """Bring window to foreground and set active input focus using thread attachment."""
+        """Bring window to foreground and set active input focus across platforms."""
+        import sys
+        if sys.platform.startswith("darwin"):
+            import asyncio
+            from vmware_mcp.gui.macos_gui import MacOSGUIController
+            try:
+                return asyncio.run(MacOSGUIController.focus_window(hwnd))
+            except Exception:
+                return False
+        elif sys.platform.startswith("linux"):
+            import asyncio
+            from vmware_mcp.gui.linux_gui import LinuxGUIController
+            try:
+                return asyncio.run(LinuxGUIController.focus_window(hwnd))
+            except Exception:
+                return False
+
         try:
             if not HAS_WIN32_WINDOW:
                 return False
@@ -269,9 +304,24 @@ class VMWindowController:
     @classmethod
     def set_fullscreen(cls, hwnd: int, fullscreen: bool = True) -> bool:
         """
-        Toggle VMware Workstation fullscreen display mode.
-        Sends Ctrl+Alt+Enter (VMware default fullscreen shortcut).
+        Toggle VMware fullscreen display mode.
         """
+        import sys
+        if sys.platform.startswith("darwin"):
+            import asyncio
+            from vmware_mcp.gui.macos_gui import MacOSGUIController
+            try:
+                return asyncio.run(MacOSGUIController.set_fullscreen(hwnd, fullscreen))
+            except Exception:
+                return False
+        elif sys.platform.startswith("linux"):
+            import asyncio
+            from vmware_mcp.gui.linux_gui import LinuxGUIController
+            try:
+                return asyncio.run(LinuxGUIController.set_fullscreen(hwnd, fullscreen))
+            except Exception:
+                return False
+
         cls.bring_to_foreground(hwnd)
         # Send Ctrl+Alt+Enter
         VK_CONTROL = 0x11
@@ -308,9 +358,13 @@ class VMWindowController:
     @classmethod
     def is_desktop_locked(cls) -> bool:
         """
-        Detect whether the Windows interactive desktop is currently locked.
-        Returns True if the desktop is locked or switched away to Winlogon, False otherwise.
+        Detect whether the interactive desktop is currently locked across platforms.
         """
+        import sys
+        if sys.platform.startswith("darwin") or sys.platform.startswith("linux"):
+            from vmware_mcp.host import get_host_adapter
+            return get_host_adapter().is_desktop_locked()
+
         if not HAS_WIN32_WINDOW:
             return False
         try:

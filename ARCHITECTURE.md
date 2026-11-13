@@ -321,62 +321,70 @@ The codebase enforces strict modular boundaries:
 
 ---
 
-## 9. Cross-Platform Desktop Hypervisor Architecture (Phases 12 & 13)
+## 9. Cross-Platform Desktop Hypervisor Architecture (Phases 12, 13 & 14)
 
-Beginning in Phase 12 and fully realized in Phase 13, the platform implements a 3-tier decoupling architecture supporting Windows and Linux as native first-class host operating systems, with VMware Fusion on macOS on the immediate roadmap:
+Beginning in Phase 12 and fully realized across Phases 13 and 14, the platform implements a 3-tier decoupling architecture supporting Windows, Linux, and macOS (VMware Fusion) as native first-class host operating systems:
 
 ```
-┌────────────────────────────────────────────────────────────────────────┐
-│               Universal MCP Core & Unified Tool Surface                │
-│       (131 Agnostic MCP Tools, FastMCP Server, JSON-RPC 2.0 / HTTP)    │
-└───────────────────────────────────┬────────────────────────────────────┘
-                                    │
-          ┌─────────────────────────┴─────────────────────────┐
-          ▼                                                   ▼
-┌───────────────────────────────┐   ┌────────────────────────────────────┐
-│      Host OS Adapters         │   │       Hypervisor Adapters          │
-│   (`vmware_mcp.host`)         │   │     (`vmware_mcp.hypervisor`)      │
-├───────────────────────────────┤   ├────────────────────────────────────┤
-│ • WindowsHostAdapter:         │   │ • WorkstationWindowsBackend:       │
-│   - Win32 APIs & OpenInputDesk│   │   - C:\Program Files\VMware...     │
-│   - sc.exe Service Control    │   │   - AppData/Roaming inventory.vmls │
-│   - PowerShell NetAdapter     │   │   - ProgramData vmnet*.conf        │
-│   - Windows Credential Manager│   │   - vmrun.exe -T ws                │
-│ • LinuxHostAdapter:           │   │ • WorkstationLinuxBackend:         │
-│   - systemd (systemctl query) │   │   - /usr/bin, /usr/lib/vmware      │
-│   - /proc, loginctl, D-Bus    │   │   - ~/.vmware/inventory.vmls       │
-│   - iproute2 (ip -json addr)  │   │   - /etc/vmware/config & vmnet*    │
-│   - Secret Service / keyring  │   │   - vmrun -T ws (ELF binary)       │
-│   - dpkg / rpm / pacman       │   │   - VMRestManager daemon ctrl      │
-└───────────────┬───────────────┘   └──────────────────┬─────────────────┘
-                │                                      │
-                └───────────────────┬──────────────────┘
-                                    ▼
-┌────────────────────────────────────────────────────────────────────────┐
-│               Native GUI & Display Automation Layer                    │
-│                      (`vmware_mcp.gui`)                                │
-├───────────────────────────────────┬────────────────────────────────────┤
-│           Windows Subsystem       │           Linux Subsystem          │
-├───────────────────────────────────┼────────────────────────────────────┤
-│ • Win32 Window Traversal (DWM)    │ • Display Server Detection:        │
-│ • SendInput & Scancode Injection  │   - X11 vs Wayland vs Headless     │
-│ • PrintWindow & GDI Framebuffer   │ • Desktop Environment Integration: │
-│ • Win32 Shared Clipboard          │   - KDE Plasma (KWin D-Bus)        │
-│                                   │   - GNOME (Shell / AT-SPI)         │
-│                                   │ • Input Injection:                 │
-│                                   │   - X11: xdotool, xclip            │
-│                                   │   - Wayland: ydotool, wl-clipboard │
-│                                   │ • Viewport Capture:                │
-│                                   │   - X11: maim, import, scrot       │
-│                                   │   - Wayland: grim, spectacle       │
-│                                   │ • Headless MKS Framebuffer:        │
-│                                   │   - vmcli direct screenshot (both) │
-└───────────────────────────────────┴────────────────────────────────────┘
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│                       Universal MCP Core & Unified Tool Surface                        │
+│             (131 Agnostic MCP Tools, FastMCP Server, JSON-RPC 2.0 / HTTP)              │
+└───────────────────────────────────────────┬────────────────────────────────────────────┘
+                                            │
+                  ┌─────────────────────────┴─────────────────────────┐
+                  ▼                                                   ▼
+┌───────────────────────────────────────┐   ┌────────────────────────────────────────────┐
+│           Host OS Adapters            │   │            Hypervisor Adapters             │
+│          (`vmware_mcp.host`)          │   │         (`vmware_mcp.hypervisor`)          │
+├───────────────────────────────────────┤   ├────────────────────────────────────────────┤
+│ • WindowsHostAdapter:                 │   │ • WorkstationWindowsBackend:               │
+│   - Win32 APIs & OpenInputDesktop     │   │   - C:\Program Files\VMware...             │
+│   - sc.exe Service Control            │   │   - AppData/Roaming inventory.vmls         │
+│   - PowerShell NetAdapter             │   │   - ProgramData vmnet*.conf                │
+│   - Windows Credential Manager        │   │   - vmrun.exe -T ws                        │
+│ • LinuxHostAdapter:                   │   │ • WorkstationLinuxBackend:                 │
+│   - systemd (systemctl query)         │   │   - /usr/bin, /usr/lib/vmware              │
+│   - /proc, loginctl, D-Bus            │   │   - ~/.vmware/inventory.vmls               │
+│   - iproute2 (ip -json addr)          │   │   - /etc/vmware/config & vmnet*            │
+│   - Secret Service / keyring          │   │   - vmrun -T ws (ELF binary)               │
+│   - dpkg / rpm / pacman               │   │   - VMRestManager daemon ctrl              │
+│ • DarwinHostAdapter:                  │   │ • FusionMacOSBackend:                      │
+│   - Apple Silicon (arm64 vs x86_64)   │   │   - /Applications/VMware Fusion.app        │
+│   - launchctl list (com.vmware.*)     │   │   - ~/Library/.../vmInventory              │
+│   - ScreenSaverEngine lock detection  │   │   - .vmwarevm package directory resolution │
+│   - BSD ifconfig network parsing      │   │   - vmrun -T fusion (Mach-O binary)        │
+│   - macOS Keychain Services           │   │   - ArchitectureValidator (ISA boundary)   │
+│   - TCC Privacy Checks (AX/ScreenRec) │   │   - VMRestManager daemon ctrl              │
+└───────────────────┬───────────────────┘   └─────────────────────┬──────────────────────┘
+                    │                                             │
+                    └───────────────────────┬─────────────────────┘
+                                            ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│                        Native GUI & Display Automation Layer                           │
+│                                 (`vmware_mcp.gui`)                                     │
+├───────────────────────────┬────────────────────────────┬───────────────────────────────┤
+│     Windows Subsystem     │      Linux Subsystem       │        macOS Subsystem        │
+├───────────────────────────┼────────────────────────────┼───────────────────────────────┤
+│ • Win32 Window Traversal  │ • Display Server Detection:│ • Window Discovery:           │
+│ • SendInput & Scancodes   │   - X11 vs Wayland vs Head │   - AppleScript (osascript)   │
+│ • PrintWindow & GDI Frame │ • Desktop Environments:    │ • Input Injection:            │
+│ • Win32 Shared Clipboard  │   - KDE Plasma, GNOME Shell│   - AppleScript System Events │
+│                           │ • Input Injection:         │   - cliclick coordinate click │
+│                           │   - X11: xdotool, xclip    │ • Clipboard Sync:             │
+│                           │   - Wayland: ydotool, wl-* │   - pbcopy / pbpaste          │
+│                           │ • Viewport Capture:        │ • Screen Capture:             │
+│                           │   - X11: maim, import      │   - screencapture -x -l <wid> │
+│                           │ • MKS Direct Framebuffer   │ • MKS Direct Framebuffer:     │
+│                           │   - vmcli direct screenshot│   - vmcli MKS screenshot      │
+└───────────────────────────┴────────────────────────────┴───────────────────────────────┘
 ```
 
-### Key Linux Architectural Guarantees:
-1. **First-Class Native Implementation**: Linux Workstation is operated through direct ELF binaries (`/usr/bin/vmrun`, `/usr/bin/vmware`, `/usr/bin/vmware-vdiskmanager`, `/usr/lib/vmware/bin/dictTool`) and standard POSIX filesystems without wine, translation wrappers, or emulated Windows layers.
-2. **Display Server Awareness (X11 vs Wayland)**: `LinuxGUIController` evaluates `XDG_SESSION_TYPE`, `WAYLAND_DISPLAY`, and `DISPLAY`. It never assumes X11 tooling will operate under Wayland compositor isolation.
-3. **Init System Parity**: Real-time service inspection queries systemd units (`vmware.service`, `vmware-networks.service`, `vmware-usbarbitrator.service`) with graceful fallback to SysVinit `/etc/init.d/` scripts.
-4. **Unified Credential Security**: Machine-entropy encrypted vaults utilize `/etc/machine-id` combined with local user identity and Secret Service API bindings.
-5. **Universal Tool Surface Invariance**: All 131 tool signatures remain 100% identical and compatible across Windows, Linux, and containerized deployments.
+### Key Platform Architectural Guarantees:
+1. **First-Class Native Implementations**: Linux Workstation is operated through direct ELF binaries (`/usr/bin/vmrun`, `/usr/bin/vmware`, `/usr/bin/vmware-vdiskmanager`, `/usr/lib/vmware/bin/dictTool`) and macOS Fusion is operated through native Mach-O binaries (`Contents/Public/vmrun -T fusion`, `Contents/Library/vmrest`, `Contents/Library/vmware-vdiskmanager`, `Contents/Library/vnetlib`). Neither relies on translation wrappers or emulated layers.
+2. **Strict Apple Silicon Hardware Boundaries**: `ArchitectureValidator` identifies host CPU ISA (`arm64` vs `x86_64`) and guest architecture from VMX metadata (`guestOS`, `virtualHW.architecture`). It rejects x86 guests on Apple Silicon hosts with `ERR_ARCHITECTURE_INCOMPATIBLE`, preventing kernel panics and hypervisor crashes.
+3. **Seamless macOS VM Directory Bundles (`.vmwarevm`)**: Bundle directories are natively recognized and resolved to the contained `.vmx` configuration file across discovery, inventory, lifecycle, and hardware modification tools.
+4. **macOS TCC Privacy Framework Compliance**: `MacOSGUIController` performs pre-flight verification of Accessibility (`AXIsProcessTrusted`) and Screen Recording (`CGPreflightScreenCaptureAccess`) permissions, raising `ERR_MACOS_PERMISSION_DENIED` with actionable user guidance if permissions are missing.
+5. **Display Server Awareness (X11 vs Wayland)**: On Linux, `LinuxGUIController` evaluates `XDG_SESSION_TYPE`, `WAYLAND_DISPLAY`, and `DISPLAY`, selecting appropriate tools (`xdotool`/`maim` on X11, `ydotool`/`grim` on Wayland).
+6. **Init System Parity**: Real-time service inspection queries systemd units on Linux, Win32 Service Manager on Windows, and `launchctl list` on macOS.
+7. **Unified Credential Security**: Credentials utilize Windows Credential Manager on Windows, Secret Service/keyring on Linux, and macOS Keychain Services on Darwin.
+8. **Universal Tool Surface Invariance**: All 131 tool signatures remain 100% identical and compatible across Windows, Linux, macOS, and containerized deployments.

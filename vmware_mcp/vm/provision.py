@@ -38,6 +38,20 @@ class ProvisioningEngine:
 
         clean_name = name.strip()
 
+        # Architecture validation for Apple Silicon
+        from vmware_mcp.host import get_host_adapter
+        from vmware_mcp.hypervisor.architecture import ArchitectureValidator
+        host = get_host_adapter()
+        if host.platform_name == "darwin" and host.cpu_architecture == "arm64":
+            if not any(sub in guest_os.lower() for sub in ArchitectureValidator.ARM_GUEST_SUBSTRINGS):
+                from vmware_mcp.exceptions import VMwareArchitectureIncompatibleError
+                raise VMwareArchitectureIncompatibleError(
+                    vmx_path=f"{clean_name}.vmx",
+                    vm_arch="x86_64",
+                    host_arch="arm64",
+                    remediation="Apple Silicon (ARM64) requires an ARM64-compatible guest OS (e.g. 'ubuntu-arm64', 'windows11-arm64').",
+                )
+
         dest_dir = target_dir or (config.default_vms_dir / clean_name)
         dest_dir = dest_dir.resolve()
         dest_dir.mkdir(parents=True, exist_ok=True)
@@ -158,7 +172,10 @@ class ProvisioningEngine:
         if mode not in ("full", "linked"):
             raise ValueError("clone_type must be either 'full' or 'linked'.")
 
-        cmd = [str(vmrun_bin), "-T", "ws", "clone", str(norm_src), str(norm_dst), mode]
+        from vmware_mcp.hypervisor import get_hypervisor_adapter
+        hyp = get_hypervisor_adapter()
+        target_flag = "fusion" if hyp.hypervisor_family == "fusion" else "ws"
+        cmd = [str(vmrun_bin), "-T", target_flag, "clone", str(norm_src), str(norm_dst), mode]
 
         if mode == "linked":
             if not snapshot_name:
@@ -209,6 +226,13 @@ class ProvisioningEngine:
             Path("C:/Windows").resolve(),
             Path("C:/Program Files").resolve(),
             Path("C:/Program Files (x86)").resolve(),
+            Path("/").resolve(),
+            Path("/System").resolve(),
+            Path("/Library").resolve(),
+            Path("/Applications").resolve(),
+            Path("/usr").resolve(),
+            Path("/bin").resolve(),
+            Path("/etc").resolve(),
             Path.home().resolve(),
             (Path.home() / "Documents").resolve(),
             (Path.home() / "Desktop").resolve(),
@@ -258,8 +282,11 @@ class ProvisioningEngine:
         if env.capabilities.get("vmrun_available"):
             bin_info = env.binaries.get("vmrun.exe") or env.binaries.get("vmrun")
             vmrun_bin = bin_info.path if bin_info and bin_info.exists else (env.install_path / "vmrun.exe" if env.install_path else Path("vmrun"))
+            from vmware_mcp.hypervisor import get_hypervisor_adapter
+            hyp = get_hypervisor_adapter()
+            target_flag = "fusion" if hyp.hypervisor_family == "fusion" else "ws"
             try:
-                res = await process_runner.run([str(vmrun_bin), "-T", "ws", "deleteVM", str(norm_path)], timeout=30.0)
+                res = await process_runner.run([str(vmrun_bin), "-T", target_flag, "deleteVM", str(norm_path)], timeout=30.0)
                 deleted_via_vmrun = res.success
             except Exception as e:
                 logger.warning(f"vmrun deleteVM fallback to filesystem deletion: {e}")

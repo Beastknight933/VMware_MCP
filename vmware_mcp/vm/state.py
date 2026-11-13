@@ -91,8 +91,11 @@ class StateInspector:
             return []
 
         vmrun_bin = cls._get_vmrun_path(env)
+        from vmware_mcp.hypervisor import get_hypervisor_adapter
+        hyp = get_hypervisor_adapter()
+        target_flag = "fusion" if hyp.hypervisor_family == "fusion" else "ws"
         try:
-            res = await process_runner.run([str(vmrun_bin), "-T", "ws", "list"], timeout=10.0)
+            res = await process_runner.run([str(vmrun_bin), "-T", target_flag, "list"], timeout=10.0)
             if res.exit_code != 0:
                 return []
             running = []
@@ -148,7 +151,10 @@ class StateInspector:
             if env.capabilities.get("vmrun_available"):
                 vmrun_bin = cls._get_vmrun_path(env)
                 try:
-                    res = await process_runner.run([str(vmrun_bin), "-T", "ws", "checkToolsState", norm_path_str], timeout=5.0)
+                    from vmware_mcp.hypervisor import get_hypervisor_adapter
+                    hyp = get_hypervisor_adapter()
+                    target_flag = "fusion" if hyp.hypervisor_family == "fusion" else "ws"
+                    res = await process_runner.run([str(vmrun_bin), "-T", target_flag, "checkToolsState", norm_path_str], timeout=5.0)
                     if res.success:
                         tools_status = res.stdout.strip().lower()
                 except Exception:
@@ -236,8 +242,11 @@ class StateInspector:
         if not env.capabilities.get("vmrun_available"):
             return None
         vmrun_bin = cls._get_vmrun_path(env)
+        from vmware_mcp.hypervisor import get_hypervisor_adapter
+        hyp = get_hypervisor_adapter()
+        target_flag = "fusion" if hyp.hypervisor_family == "fusion" else "ws"
         try:
-            res = await process_runner.run([str(vmrun_bin), "-T", "ws", "getGuestIPAddress", str(vmx_path)], timeout=5.0)
+            res = await process_runner.run([str(vmrun_bin), "-T", target_flag, "getGuestIPAddress", str(vmx_path)], timeout=5.0)
             if res.success:
                 ip = res.stdout.strip()
                 if re.match(r"^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$", ip):

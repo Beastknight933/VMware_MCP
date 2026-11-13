@@ -21,16 +21,30 @@ class SnapshotEngine:
         env = EnvironmentDetector.detect()
         bin_info = env.binaries.get("vmrun.exe") or env.binaries.get("vmrun")
         if not bin_info or not bin_info.exists:
-            raise VMwareMCPError("vmrun.exe is required for snapshot operations.", code="ERR_VMRUN_MISSING")
+            from vmware_mcp.hypervisor import get_hypervisor_adapter
+            hyp_p = get_hypervisor_adapter().get_binary_path("vmrun")
+            if hyp_p and hyp_p.is_file():
+                return hyp_p
+            raise VMwareMCPError("vmrun is required for snapshot operations.", code="ERR_VMRUN_MISSING")
         return bin_info.path
+
+    @classmethod
+    def _build_cmd(cls, subcommand: str, vmx_path: Path, *args: str) -> List[str]:
+        from vmware_mcp.hypervisor import get_hypervisor_adapter
+        hyp = get_hypervisor_adapter()
+        target_flag = "fusion" if hyp.hypervisor_family == "fusion" else "ws"
+        vmrun_bin = cls._require_vmrun()
+        cmd = [str(vmrun_bin), "-T", target_flag, subcommand, str(vmx_path)]
+        cmd.extend(args)
+        return cmd
 
     @classmethod
     async def list_snapshots(cls, vmx_path: Path) -> Dict[str, Any]:
         """Enumerate snapshots and build hierarchical tree representation."""
-        vmrun_bin = cls._require_vmrun()
         norm_path = vmx_path.resolve()
 
-        res = await process_runner.run([str(vmrun_bin), "-T", "ws", "listSnapshots", str(norm_path), "showTree"])
+        cmd = cls._build_cmd("listSnapshots", norm_path, "showTree")
+        res = await process_runner.run(cmd)
 
         raw_lines = [line.strip() for line in res.stdout.splitlines() if line.strip()]
         names: List[str] = []
@@ -75,7 +89,7 @@ class SnapshotEngine:
         if "/" in clean_name or "\\" in clean_name:
             raise ValueError("Snapshot name cannot contain slashes ('/' or '\\').")
 
-        cmd = [str(vmrun_bin), "-T", "ws", "snapshot", str(norm_path), clean_name]
+        cmd = cls._build_cmd("snapshot", norm_path, clean_name)
         await process_runner.run(cmd, timeout=60.0, vmx_lock_target=str(norm_path), check=True)
 
         # If description is provided, update .vmsd record
@@ -106,7 +120,7 @@ class SnapshotEngine:
         norm_path = vmx_path.resolve()
         clean_name = name.strip()
 
-        cmd = [str(vmrun_bin), "-T", "ws", "revertToSnapshot", str(norm_path), clean_name]
+        cmd = cls._build_cmd("revertToSnapshot", norm_path, clean_name)
         res = await process_runner.run(cmd, timeout=60.0, vmx_lock_target=str(norm_path), check=True)
 
         logger.info(f"Reverted {norm_path.name} to snapshot '{clean_name}'")
@@ -139,7 +153,7 @@ class SnapshotEngine:
         norm_path = vmx_path.resolve()
         clean_name = name.strip()
 
-        cmd = [str(vmrun_bin), "-T", "ws", "deleteSnapshot", str(norm_path), clean_name]
+        cmd = cls._build_cmd("deleteSnapshot", norm_path, clean_name)
         if and_delete_children:
             cmd.append("andDeleteChildren")
 

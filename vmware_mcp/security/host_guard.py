@@ -82,6 +82,21 @@ class HostGuard:
         "spectacle",
         "gnome-screenshot",
 
+        # macOS Utilities & GUI Automation (Fusion & Aqua)
+        "osascript",
+        "screencapture",
+        "pbcopy",
+        "pbpaste",
+        "security",
+        "launchctl",
+        "ifconfig",
+        "open",
+        "hdiutil",
+        "cliclick",
+        "sw_vers",
+        "pgrep",
+        "defaults",
+
         # Common Diagnostic and Runtime Utilities
         "ping.exe",
         "ping",

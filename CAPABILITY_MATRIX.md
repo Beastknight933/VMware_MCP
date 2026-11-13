@@ -1,7 +1,7 @@
-# CAPABILITY MATRIX: VMWARE WORKSTATION PRO 25H2
+# CAPABILITY MATRIX: VMWARE DESKTOP HYPERVISORS
 ## Dual-Control, Cross-Platform & Dual-Deployment Hypervisor Operation Reference
 
-This document provides an exhaustive, empirically verified capability matrix for every hypervisor, guest, hardware, networking, storage, and GUI operation on VMware Workstation Pro 25H2 across **Native Windows**, **Native Linux** (Ubuntu, Debian, Fedora, RHEL, Arch/CachyOS), and **Docker** deployment architectures.
+This document provides an exhaustive, empirically verified capability matrix for every hypervisor, guest, hardware, networking, storage, and GUI operation across **Native Windows** (Workstation Pro 25H2), **Native Linux** (Workstation Pro 25H2 on Ubuntu, Debian, Fedora, RHEL, Arch/CachyOS), **Native macOS** (VMware Fusion 13.x/14.x on Apple Silicon and Intel), and **Docker** deployment architectures.
 
 ---
 
@@ -9,12 +9,12 @@ This document provides an exhaustive, empirically verified capability matrix for
 
 Every operation is classified by its primary underlying execution mechanism:
 
-- **Class A**: Official REST API (`vmrest` / `vmrest.exe`, `VMRestManager`)
-- **Class B**: Official Command-Line Interface (`vmrun`, `vmcli`, `vmware-vdiskmanager`, `dictTool`, `vmss2core`, `mkisofs`)
-- **Class C**: Configuration File Operation (Direct manipulation or via `dictTool` on `.vmx`, `inventory.vmls`, `preferences.ini`, `vmnetnat.conf`/`nat.conf`, `vmnetdhcp.conf`)
+- **Class A**: Official REST API (`vmrest` / `vmrest.exe`, `VMRestManager` daemon)
+- **Class B**: Official Command-Line Interface (`vmrun -T ws` on Windows/Linux, `vmrun -T fusion` on macOS, `vmcli`, `vmware-vdiskmanager`, `dictTool`, `vmss2core`, `mkisofs`)
+- **Class C**: Configuration File Operation (Direct manipulation or via `dictTool` on `.vmx`, `inventory.vmls`, `vmInventory` (Fusion), `preferences.ini`, `vmnetnat.conf`/`nat.conf`, `vmnetdhcp.conf`)
 - **Class D**: VMware Tools Guest Operation (In-guest execution requiring active `vmtoolsd` and authentication)
-- **Class E**: Host OS Operation (Windows: Win32 Services, Registry, PowerShell NetAdapter; Linux: systemd units, `/proc`, loginctl, iproute2, Secret Service)
-- **Class F**: GUI Automation (Windows: Win32 Window API, DWM, SendInput, GDI; Linux: X11 xdotool/xclip/maim, Wayland ydotool/wtype/wl-clipboard/grim, KDE Plasma D-Bus, GNOME Shell)
+- **Class E**: Host OS Operation (Windows: Win32 Services, Registry, PowerShell NetAdapter; Linux: systemd units, `/proc`, loginctl, iproute2, Secret Service; macOS: `launchctl`, `sysctl`, BSD `ifconfig`, `ScreenSaverEngine`, Keychain)
+- **Class F**: GUI Automation (Windows: Win32 Window API, DWM, SendInput, GDI; Linux: X11 xdotool/xclip/maim, Wayland ydotool/wtype/wl-clipboard/grim; macOS: AppleScript `osascript`, `cliclick`, `pbcopy`/`pbpaste`, `screencapture`)
 - **Class G**: Unsupported / Enterprise ESXi only / Deprecated
 
 ---
@@ -136,6 +136,16 @@ Every operation is classified by its primary underlying execution mechanism:
    - *Rationale*: Windows Vista+ isolates non-interactive background services in Session 0 with no desktop or window access.
    - *Behavior*: The bridge detects `session_id == 0` via `ProcessIdToSessionId` and raises structured `ERR_SESSION_ZERO_ISOLATION` with explicit remediation instructions.
 
+6. **Apple Silicon (ARM64) Virtualization Boundary**:
+   - *Status*: **Cross-ISA Virtualization Blocked (x86/x86_64 Guests on ARM64 Hosts)**.
+   - *Rationale*: Apple Silicon (M1/M2/M3/M4) relies on Apple's `Hypervisor.framework`, which provides type-2 hypervisor capabilities for ARM64 only. It does not provide dynamic binary translation (such as Rosetta) for virtual machine kernels. Attempting to power on an x86 or x86_64 guest on an Apple Silicon host causes immediate hypervisor panic or silent crash.
+   - *Behavior*: `ArchitectureValidator` intercepts VM power-on and creation operations before execution. If an x86 VM is targeted on an ARM64 host, it raises structured `ERR_ARCHITECTURE_INCOMPATIBLE` (`VMwareArchitectureIncompatibleError`) with explicit remediation guidance.
+
+7. **macOS TCC Privacy Permissions (Accessibility & Screen Recording)**:
+   - *Status*: **Enforced by macOS Transparency, Consent, and Control (TCC)**.
+   - *Rationale*: Synthetic keyboard/mouse injection via AppleScript requires Accessibility permission (`AXIsProcessTrusted`). Display and window capture via `screencapture` requires Screen Recording permission (`CGPreflightScreenCaptureAccess`).
+   - *Behavior*: `MacOSGUIController` executes non-blocking pre-flight privacy checks before attempting GUI automation. If permissions are missing, it raises structured `ERR_MACOS_PERMISSION_DENIED` (`VMwareMacOSPermissionError`) specifying the exact toggle in macOS System Settings > Privacy & Security.
+
 ---
 
 ## 4. Linux Platform Operational Reference (Workstation Pro 25H2+)
@@ -154,3 +164,35 @@ The Linux backend operates natively against Linux Workstation Pro 25H2+ installa
 | **X11 GUI** | `xdotool`, `xclip`, `maim`, `wmctrl` | X11 root window tree traversal | ❌ Requires X11 session |
 | **Wayland GUI** | `ydotool` (`/dev/uinput`), `wl-clipboard`, `grim` | KDE KWin D-Bus, GNOME Shell | ❌ Requires Wayland session |
 | **MKS Framebuffer** | `vmcli MKS captureScreenshot` | In-guest `vmrun captureScreen` | ✅ Fully Headless (BIOS/OS) |
+
+---
+
+## 5. macOS & VMware Fusion Operational Reference (Fusion 13.x, 14.x & Tech Preview)
+
+The macOS backend operates natively against VMware Fusion installations on Apple Silicon (`arm64`) and Intel (`x86_64`) hosts.
+
+| Subsystem | macOS Mechanism | Fallback / Alternative | Headless Support |
+| :--- | :--- | :--- | :--- |
+| **CLI & Automation** | `/Applications/VMware Fusion.app/Contents/Public/vmrun -T fusion` | Custom bundle installation paths | ✅ Yes |
+| **Virtual Disks** | `Contents/Library/vmware-vdiskmanager` | Native VMDK geometry inspection | ✅ Yes |
+| **REST Daemon** | `Contents/Library/vmrest` (port 8697) | `VMRestManager` daemon controller | ✅ Yes |
+| **Virtual Network Tools**| `Contents/Library/vnetlib` | BSD `ifconfig` parser | ✅ Yes |
+| **VM Packages / Bundles**| `.vmwarevm` package resolution to contained `.vmx` | Direct `.vmx` path lookup | ✅ Yes |
+| **Inventory** | `~/Library/Application Support/VMware Fusion/vmInventory` | Standard directory scan | ✅ Yes |
+| **Services & Init** | `launchctl list` (`com.vmware.*`) | Process table matching (`pgrep`) | ✅ Yes |
+| **Host Networking** | BSD `ifconfig` parsing (inet, broadcast, status) | Native interface enumerator | ✅ Yes |
+| **DHCP / NAT Config** | `/Library/Preferences/VMware Fusion/vmnet-dhcpd-vmnet8.leases`, `vmnet8/nat.conf` | Standard Fusion preference dirs | ✅ Yes |
+| **Credentials** | macOS Keychain (`security find-generic-password`) | Encrypted Fernet fallback | ✅ Yes |
+| **Aqua GUI Windows** | AppleScript (`osascript`) window name & index querying | Carbon / Cocoa window matching | ❌ Requires Aqua session |
+| **Aqua GUI Input** | AppleScript keystrokes & `cliclick` coordinate clicks | Window focus & keystroke queue | ❌ Requires Accessibility (TCC) |
+| **Aqua GUI Capture** | `screencapture -x -l <wid>` / region grab | Cocoa display stream | ❌ Requires Screen Recording (TCC) |
+| **MKS Framebuffer** | `vmcli MKS captureScreenshot` | In-guest `vmrun captureScreen` | ✅ Fully Headless (BIOS/OS) |
+
+### Architecture Compatibility Matrix: Apple Silicon vs Intel
+
+| Host CPU Architecture | Guest OS Architecture | Allowed by MCP? | Result / Error Code |
+| :--- | :--- | :--- | :--- |
+| **Apple Silicon (`arm64`)** | ARM64 (`arm64`, `aarch64`) | ✅ **YES** | Native hardware-assisted execution |
+| **Apple Silicon (`arm64`)** | x86 / x86_64 (`i386`, `amd64`) | ❌ **NO** | Blocked with `ERR_ARCHITECTURE_INCOMPATIBLE` |
+| **Intel macOS (`x86_64`)** | x86 / x86_64 (`i386`, `amd64`) | ✅ **YES** | Native VT-x hardware-assisted execution |
+| **Intel macOS (`x86_64`)** | ARM64 (`arm64`, `aarch64`) | ❌ **NO** | Blocked with `ERR_ARCHITECTURE_INCOMPATIBLE` |

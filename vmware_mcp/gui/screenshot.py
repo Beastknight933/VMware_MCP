@@ -89,11 +89,17 @@ class ScreenshotEngine:
     @classmethod
     async def capture_via_window_surface(cls, vmx_path: Path, output_file: Path) -> Tuple[int, int, int]:
         """
-        Capture the guest viewport surface directly using Win32 PrintWindow / GDI (Windows)
-        or native Linux window capture (maim / import / scrot / grim).
+        Capture the guest viewport surface directly using Win32 PrintWindow / GDI (Windows),
+        native Linux window capture (maim / import / scrot / grim), or macOS screencapture.
         Does not require VMware Tools or vmcli.
         """
         import sys
+        if sys.platform.startswith("darwin"):
+            from vmware_mcp.gui.macos_gui import MacOSGUIController
+            windows = await MacOSGUIController.list_vmware_windows()
+            wid = windows[0].hwnd if windows else 0
+            return await MacOSGUIController.capture_window_screenshot(wid, output_file)
+
         if sys.platform.startswith("linux"):
             from vmware_mcp.gui.linux_gui import LinuxGUIController
             windows = await LinuxGUIController.list_vmware_windows()
@@ -178,7 +184,10 @@ class ScreenshotEngine:
                 category="DISCOVERY",
             )
 
-        cmd = [str(vmrun_bin.path), "-T", "ws"]
+        from vmware_mcp.hypervisor import get_hypervisor_adapter
+        hyp = get_hypervisor_adapter()
+        target_flag = "fusion" if hyp.hypervisor_family == "fusion" else "ws"
+        cmd = [str(vmrun_bin.path), "-T", target_flag]
         if username:
             cmd.extend(["-gu", username])
         if password:
@@ -194,80 +203,6 @@ class ScreenshotEngine:
                 category="EXECUTION",
             )
 
-        return cls._verify_png_file(output_file)
-
-    @classmethod
-    async def capture_via_window_surface(cls, vmx_path: Path, output_file: Path) -> Tuple[int, int, int]:
-        """
-        Capture the guest viewport surface directly using Win32 PrintWindow / GDI (Windows)
-        or native Linux window capture (maim / import / scrot / grim).
-        Does not require VMware Tools or vmcli.
-        """
-        import sys
-        if sys.platform.startswith("linux"):
-            from vmware_mcp.gui.linux_gui import LinuxGUIController
-            windows = await LinuxGUIController.list_vmware_windows()
-            wid = windows[0].hwnd if windows else 0
-            return await LinuxGUIController.capture_window_screenshot(wid, output_file)
-
-        import ctypes
-        try:
-            import win32gui
-            import win32ui
-            import win32con
-        except ImportError:
-            raise VMwareMCPError("Win32 UI packages not installed for window surface capture.", code="ERR_WIN32_UNAVAILABLE")
-
-        surface = VMWindowController.resolve_vm_surface(vmx_path)
-        if not surface:
-            raise VMwareMCPError(f"Could not locate VMware Workstation window for '{vmx_path.name}'.", code="ERR_WINDOW_NOT_FOUND")
-
-        target_hwnd = surface.viewport_hwnd or surface.main_window_hwnd
-        width = surface.viewport_rect.get("width", 0)
-        height = surface.viewport_rect.get("height", 0)
-
-        if width <= 0 or height <= 0:
-            c_rect = win32gui.GetClientRect(target_hwnd)
-            width, height = c_rect[2], c_rect[3]
-
-        if width <= 0 or height <= 0:
-            raise VMwareMCPError("Target viewport window has zero width or height.", code="ERR_ZERO_DIMENSIONS")
-
-        # Create memory DC and compatible bitmap
-        hwnd_dc = win32gui.GetWindowDC(target_hwnd)
-        mfc_dc = win32ui.CreateDCFromHandle(hwnd_dc)
-        save_dc = mfc_dc.CreateCompatibleDC()
-
-        save_bitmap = win32ui.CreateBitmap()
-        save_bitmap.CreateCompatibleBitmap(mfc_dc, width, height)
-        save_dc.SelectObject(save_bitmap)
-
-        # PrintWindow with PW_RENDERFULLCONTENT (0x02)
-        PW_RENDERFULLCONTENT = 2
-        res = ctypes.windll.user32.PrintWindow(target_hwnd, save_dc.GetSafeHdc(), PW_RENDERFULLCONTENT)
-        if res == 0:
-            ctypes.windll.user32.PrintWindow(target_hwnd, save_dc.GetSafeHdc(), 0)
-
-        bmp_info = save_bitmap.GetInfo()
-        bmp_bits = save_bitmap.GetBitmapBits(True)
-
-        img = Image.frombuffer(
-            "RGB",
-            (bmp_info["bmWidth"], bmp_info["bmHeight"]),
-            bmp_bits,
-            "raw",
-            "BGRX",
-            0,
-            1,
-        )
-
-        win32gui.DeleteObject(save_bitmap.GetHandle())
-        save_dc.DeleteDC()
-        mfc_dc.DeleteDC()
-        win32gui.ReleaseDC(target_hwnd, hwnd_dc)
-
-        output_file.parent.mkdir(parents=True, exist_ok=True)
-        img.save(str(output_file), "PNG")
         return cls._verify_png_file(output_file)
 
     @classmethod

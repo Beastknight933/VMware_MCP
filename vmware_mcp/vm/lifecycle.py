@@ -5,7 +5,7 @@ Virtual Machine Lifecycle and Power State Execution Engine.
 import asyncio
 from pathlib import Path
 import time
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from vmware_mcp.discovery.detector import EnvironmentDetector
 from vmware_mcp.exceptions import VMwareExecutionError, VMwareMCPError, VMwareSecurityError, VMwareTimeoutError
@@ -22,12 +22,26 @@ class LifecycleEngine:
         env = EnvironmentDetector.detect()
         bin_info = env.binaries.get("vmrun.exe") or env.binaries.get("vmrun")
         if not bin_info or not bin_info.exists:
+            from vmware_mcp.hypervisor import get_hypervisor_adapter
+            hyp_p = get_hypervisor_adapter().get_binary_path("vmrun")
+            if hyp_p and hyp_p.is_file():
+                return hyp_p
             raise VMwareMCPError(
-                message="vmrun.exe is required for VM power operations but was not found.",
+                message="vmrun is required for VM power operations but was not found.",
                 code="ERR_VMRUN_MISSING",
                 category="DEPENDENCY",
             )
         return bin_info.path
+
+    @classmethod
+    def _build_cmd(cls, subcommand: str, vmx_path: Path, *args: str) -> List[str]:
+        from vmware_mcp.hypervisor import get_hypervisor_adapter
+        hyp = get_hypervisor_adapter()
+        target_flag = "fusion" if hyp.hypervisor_family == "fusion" else "ws"
+        vmrun_bin = cls._require_vmrun()
+        cmd = [str(vmrun_bin), "-T", target_flag, subcommand, str(vmx_path)]
+        cmd.extend(args)
+        return cmd
 
     @classmethod
     async def power_on(cls, vmx_path: Path, headless: bool = True) -> Dict[str, Any]:
@@ -35,8 +49,11 @@ class LifecycleEngine:
         from vmware_mcp.security.permissions import OperationType, PermissionController
         PermissionController.check_permission("power_on", OperationType.MUTATE)
 
-        vmrun_bin = cls._require_vmrun()
         norm_path = vmx_path.resolve()
+
+        # Architecture compatibility validation (e.g. Apple Silicon vs x86 guest)
+        from vmware_mcp.hypervisor.architecture import ArchitectureValidator
+        ArchitectureValidator.validate_compatibility(norm_path)
 
         # 1. Pre-flight state inspection
         state = await StateInspector.inspect(norm_path)
@@ -61,7 +78,7 @@ class LifecycleEngine:
 
         # 2. Execution
         mode_flag = "nogui" if headless else "gui"
-        cmd = [str(vmrun_bin), "-T", "ws", "start", str(norm_path), mode_flag]
+        cmd = cls._build_cmd("start", norm_path, mode_flag)
         res = await process_runner.run(cmd, timeout=30.0, vmx_lock_target=str(norm_path))
         if not res.success:
             raise VMwareExecutionError(
@@ -125,7 +142,7 @@ class LifecycleEngine:
             }
 
         stop_mode = "soft" if mode.lower() == "soft" else "hard"
-        cmd = [str(vmrun_bin), "-T", "ws", "stop", str(norm_path), stop_mode]
+        cmd = cls._build_cmd("stop", norm_path, stop_mode)
 
         res = await process_runner.run(cmd, timeout=timeout_sec, vmx_lock_target=str(norm_path))
         if not res.success:
@@ -171,11 +188,10 @@ class LifecycleEngine:
         from vmware_mcp.security.permissions import OperationType, PermissionController
         PermissionController.check_permission("restart", OperationType.MUTATE)
 
-        vmrun_bin = cls._require_vmrun()
         norm_path = vmx_path.resolve()
         reset_mode = "soft" if mode.lower() == "soft" else "hard"
 
-        cmd = [str(vmrun_bin), "-T", "ws", "reset", str(norm_path), reset_mode]
+        cmd = cls._build_cmd("reset", norm_path, reset_mode)
         res = await process_runner.run(cmd, timeout=30.0, vmx_lock_target=str(norm_path), check=True)
 
         return {
@@ -192,11 +208,10 @@ class LifecycleEngine:
         from vmware_mcp.security.permissions import OperationType, PermissionController
         PermissionController.check_permission("suspend", OperationType.MUTATE)
 
-        vmrun_bin = cls._require_vmrun()
         norm_path = vmx_path.resolve()
         suspend_mode = "soft" if mode.lower() == "soft" else "hard"
 
-        cmd = [str(vmrun_bin), "-T", "ws", "suspend", str(norm_path), suspend_mode]
+        cmd = cls._build_cmd("suspend", norm_path, suspend_mode)
         res = await process_runner.run(cmd, timeout=45.0, vmx_lock_target=str(norm_path), check=True)
 
         # Verification
@@ -215,7 +230,6 @@ class LifecycleEngine:
         from vmware_mcp.security.permissions import OperationType, PermissionController
         PermissionController.check_permission("pause", OperationType.MUTATE)
 
-        vmrun_bin = cls._require_vmrun()
         norm_path = vmx_path.resolve()
 
         state = await StateInspector.inspect(norm_path)
@@ -226,7 +240,7 @@ class LifecycleEngine:
                 category="STATE",
             )
 
-        cmd = [str(vmrun_bin), "-T", "ws", "pause", str(norm_path)]
+        cmd = cls._build_cmd("pause", norm_path)
         await process_runner.run(cmd, timeout=15.0, vmx_lock_target=str(norm_path), check=True)
 
         new_state = await StateInspector.inspect(norm_path)
@@ -244,7 +258,6 @@ class LifecycleEngine:
         from vmware_mcp.security.permissions import OperationType, PermissionController
         PermissionController.check_permission("unpause", OperationType.MUTATE)
 
-        vmrun_bin = cls._require_vmrun()
         norm_path = vmx_path.resolve()
 
         state = await StateInspector.inspect(norm_path)
@@ -255,7 +268,7 @@ class LifecycleEngine:
                 category="STATE",
             )
 
-        cmd = [str(vmrun_bin), "-T", "ws", "unpause", str(norm_path)]
+        cmd = cls._build_cmd("unpause", norm_path)
         await process_runner.run(cmd, timeout=15.0, vmx_lock_target=str(norm_path), check=True)
 
         new_state = await StateInspector.inspect(norm_path)
@@ -269,31 +282,52 @@ class LifecycleEngine:
 
     @classmethod
     async def open_gui(cls, vmx_path: Path) -> Dict[str, Any]:
-        """Launch the VMware Workstation graphical desktop window for target VM."""
-        env = EnvironmentDetector.detect()
-        vmware_bin = env.install_path / "vmware.exe" if env.install_path else None
-        if not vmware_bin or not vmware_bin.is_file():
-            raise VMwareMCPError("vmware.exe GUI binary not found on host.", code="ERR_VMWARE_GUI_MISSING")
-
+        """Launch the VMware graphical desktop window for target VM."""
+        import sys
         norm_path = vmx_path.resolve()
+        if sys.platform.startswith("darwin"):
+            await asyncio.create_subprocess_exec("open", "-a", "VMware Fusion", str(norm_path))
+            return {
+                "success": True,
+                "vmx_path": str(norm_path),
+                "message": f"Launched VMware Fusion GUI window for {norm_path.name}",
+                "method_used": "macos_open_app",
+            }
+
+        from vmware_mcp.hypervisor import get_hypervisor_adapter
+        vmware_bin = get_hypervisor_adapter().get_binary_path("vmware")
+        if not vmware_bin or not vmware_bin.is_file():
+            raise VMwareMCPError("VMware GUI binary not found on host.", code="ERR_VMWARE_GUI_MISSING")
+
         # Non-blocking GUI launch
         await asyncio.create_subprocess_exec(str(vmware_bin), str(norm_path))
         return {
             "success": True,
             "vmx_path": str(norm_path),
-            "message": f"Launched VMware Workstation GUI window for {norm_path.name}",
+            "message": f"Launched VMware GUI window for {norm_path.name}",
             "method_used": "vmware_gui_spawn",
         }
 
     @classmethod
     async def close_gui(cls, vmx_path: Path) -> Dict[str, Any]:
-        """Request closure of target VM tab in VMware Workstation GUI."""
-        env = EnvironmentDetector.detect()
-        vmware_bin = env.install_path / "vmware.exe" if env.install_path else None
-        if not vmware_bin or not vmware_bin.is_file():
-            raise VMwareMCPError("vmware.exe GUI binary not found on host.", code="ERR_VMWARE_GUI_MISSING")
-
+        """Request closure of target VM tab in VMware GUI."""
+        import sys
         norm_path = vmx_path.resolve()
+        if sys.platform.startswith("darwin"):
+            script = f'tell application "System Events" to tell process "VMware Fusion" to click (first button of (first window whose name contains "{norm_path.stem}") whose subrole is "AXCloseButton")'
+            await process_runner.run(["osascript", "-e", script], timeout=5.0)
+            return {
+                "success": True,
+                "vmx_path": str(norm_path),
+                "message": f"Requested GUI close for {norm_path.name}",
+                "method_used": "macos_close_window",
+            }
+
+        from vmware_mcp.hypervisor import get_hypervisor_adapter
+        vmware_bin = get_hypervisor_adapter().get_binary_path("vmware")
+        if not vmware_bin or not vmware_bin.is_file():
+            raise VMwareMCPError("VMware GUI binary not found on host.", code="ERR_VMWARE_GUI_MISSING")
+
         await process_runner.run([str(vmware_bin), "-q", str(norm_path)], timeout=10.0)
         return {
             "success": True,

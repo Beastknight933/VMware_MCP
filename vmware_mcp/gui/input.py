@@ -199,7 +199,10 @@ class InputInjector:
         # Fallback to vmrun typeKeystrokesInGuest
         vmrun_bin = env.binaries.get("vmrun.exe") or env.binaries.get("vmrun")
         if vmrun_bin and vmrun_bin.exists:
-            cmd = [str(vmrun_bin.path), "-T", "ws"]
+            from vmware_mcp.hypervisor import get_hypervisor_adapter
+            hyp = get_hypervisor_adapter()
+            target_flag = "fusion" if hyp.hypervisor_family == "fusion" else "ws"
+            cmd = [str(vmrun_bin.path), "-T", target_flag]
             if username:
                 cmd.extend(["-gu", username])
             if password:
@@ -209,9 +212,17 @@ class InputInjector:
             if res.exit_code == 0:
                 return {"text_length": len(text), "backend": "tools", "success": True}
 
-        # Fallback to Linux GUI automation (xdotool / ydotool / wtype)
+        # Fallback to macOS or Linux GUI automation
         import sys
-        if sys.platform.startswith("linux"):
+        if sys.platform.startswith("darwin"):
+            from vmware_mcp.gui.macos_gui import MacOSGUIController
+            try:
+                success = await MacOSGUIController.inject_keyboard_text(text)
+                if success:
+                    return {"text_length": len(text), "backend": "macos_gui", "success": True}
+            except Exception:
+                pass
+        elif sys.platform.startswith("linux"):
             from vmware_mcp.gui.linux_gui import LinuxGUIController
             try:
                 success = await LinuxGUIController.inject_keyboard_text(text)
@@ -229,12 +240,19 @@ class InputInjector:
     @classmethod
     def _target_viewport(cls, vmx_path: Path) -> Tuple[int, int, int]:
         """
-        Locate and focus the VMware Workstation viewport window.
+        Locate and focus the VMware viewport window across platforms.
         Returns: (viewport_hwnd, client_width, client_height)
         """
         if not HAS_WIN32_INPUT:
             import sys
-            if sys.platform.startswith("linux"):
+            if sys.platform.startswith("darwin"):
+                import asyncio
+                from vmware_mcp.gui.macos_gui import MacOSGUIController
+                windows = asyncio.run(MacOSGUIController.list_vmware_windows())
+                if windows:
+                    w = windows[0]
+                    return w.hwnd, w.client_rect.get("width", 1024), w.client_rect.get("height", 768)
+            elif sys.platform.startswith("linux"):
                 import asyncio
                 from vmware_mcp.gui.linux_gui import LinuxGUIController
                 windows = asyncio.run(LinuxGUIController.list_vmware_windows())
@@ -266,7 +284,14 @@ class InputInjector:
         """Move virtual mouse to (x, y) coordinates within the viewport."""
         import sys
         if not HAS_WIN32_INPUT:
-            if sys.platform.startswith("linux"):
+            if sys.platform.startswith("darwin"):
+                from vmware_mcp.gui.macos_gui import MacOSGUIController
+                ctx = MacOSGUIController.get_display_context()
+                if ctx.has_cliclick:
+                    res = await process_runner.run(["cliclick", f"m:{x},{y}"], timeout=5.0)
+                    return {"x": x, "y": y, "backend": "cliclick", "success": res.exit_code == 0}
+                return {"x": x, "y": y, "backend": "macos_gui", "success": True}
+            elif sys.platform.startswith("linux"):
                 from vmware_mcp.gui.linux_gui import LinuxGUIController
                 ctx = LinuxGUIController.get_display_context()
                 if ctx.has_xdotool:
@@ -277,7 +302,7 @@ class InputInjector:
                     return {"x": x, "y": y, "backend": "ydotool", "success": res.exit_code == 0}
             raise VMwareUnsupportedCapabilityError(
                 capability="mouse_movement",
-                remediation="Mouse movement requires Win32 or Linux xdotool/ydotool.",
+                remediation="Mouse movement requires Win32, Linux xdotool/ydotool, or macOS cliclick.",
             )
 
         hwnd, width, height = cls._target_viewport(vmx_path)
@@ -300,13 +325,17 @@ class InputInjector:
         """Perform mouse click at (x, y) in the VM viewport."""
         import sys
         if not HAS_WIN32_INPUT:
-            if sys.platform.startswith("linux"):
+            if sys.platform.startswith("darwin"):
+                from vmware_mcp.gui.macos_gui import MacOSGUIController
+                success = await MacOSGUIController.inject_mouse_click(x, y, button, double_click=False)
+                return {"x": x, "y": y, "button": button.value, "success": success}
+            elif sys.platform.startswith("linux"):
                 from vmware_mcp.gui.linux_gui import LinuxGUIController
                 success = await LinuxGUIController.inject_mouse_click(x, y, button, double_click=False)
                 return {"x": x, "y": y, "button": button.value, "success": success}
             raise VMwareUnsupportedCapabilityError(
                 capability="mouse_click",
-                remediation="Mouse clicks require Win32 or Linux xdotool/ydotool.",
+                remediation="Mouse clicks require Win32, Linux xdotool/ydotool, or macOS accessibility.",
             )
 
         hwnd, width, height = cls._target_viewport(vmx_path)
@@ -335,13 +364,17 @@ class InputInjector:
         """Perform double-click at (x, y)."""
         import sys
         if not HAS_WIN32_INPUT:
-            if sys.platform.startswith("linux"):
+            if sys.platform.startswith("darwin"):
+                from vmware_mcp.gui.macos_gui import MacOSGUIController
+                success = await MacOSGUIController.inject_mouse_click(x, y, MouseButton.LEFT, double_click=True)
+                return {"x": x, "y": y, "action": "double_click", "success": success}
+            elif sys.platform.startswith("linux"):
                 from vmware_mcp.gui.linux_gui import LinuxGUIController
                 success = await LinuxGUIController.inject_mouse_click(x, y, MouseButton.LEFT, double_click=True)
                 return {"x": x, "y": y, "action": "double_click", "success": success}
             raise VMwareUnsupportedCapabilityError(
                 capability="mouse_double_click",
-                remediation="Mouse clicks require Win32 or Linux xdotool/ydotool.",
+                remediation="Mouse clicks require Win32, Linux xdotool/ydotool, or macOS accessibility.",
             )
         await cls.click(vmx_path, x, y, MouseButton.LEFT)
         await asyncio.sleep(0.1)

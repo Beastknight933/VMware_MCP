@@ -301,3 +301,50 @@ class VMwareDesktopLockedError(VMwareBridgeError):
                 "or utilize headless MKS framebuffer capture."
             ),
         )
+
+
+class VMwareArchitectureIncompatibleError(VMwareMCPError):
+    """Raised when a VM's guest architecture is incompatible with the host CPU architecture."""
+
+    def __init__(
+        self,
+        vmx_path: str,
+        vm_arch: str,
+        host_arch: str,
+        remediation: Optional[str] = None,
+    ):
+        super().__init__(
+            message=(
+                f"Architecture mismatch: Virtual machine '{vmx_path}' is configured for {vm_arch} guest architecture, "
+                f"which cannot execute natively on {host_arch} host."
+            ),
+            code="ERR_ARCHITECTURE_INCOMPATIBLE",
+            category="ARCHITECTURE",
+            details={"vmx_path": vmx_path, "vm_arch": vm_arch, "host_arch": host_arch},
+            remediation=remediation or (
+                f"Ensure the guest OS architecture ({vm_arch}) matches host virtualization capabilities ({host_arch}). "
+                "Apple Silicon (ARM64) Macs running VMware Fusion only support ARM64 guests."
+            ),
+        )
+
+
+class VMwareMacOSPermissionError(VMwareMCPError):
+    """Raised when macOS Accessibility or Screen Recording permissions are denied or missing."""
+
+    def __init__(
+        self,
+        permission_type: str,
+        operation: str,
+        remediation: Optional[str] = None,
+    ):
+        super().__init__(
+            message=f"macOS {permission_type} permission is required for '{operation}' but was denied or not granted.",
+            code="ERR_MACOS_PERMISSION_DENIED",
+            category="PERMISSIONS",
+            details={"permission_type": permission_type, "operation": operation},
+            remediation=remediation or (
+                f"Open System Settings > Privacy & Security > {permission_type}, and grant access "
+                "to the running terminal or Python application."
+            ),
+        )
+

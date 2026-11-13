@@ -89,7 +89,10 @@ class GuestReadinessChecker:
             env = EnvironmentDetector.detect()
             vmrun_bin = env.binaries.get("vmrun.exe") or env.binaries.get("vmrun")
             if vmrun_bin and vmrun_bin.exists:
-                cmd = [str(vmrun_bin.path), "-T", "ws", "checkToolsState", str(norm_vmx)]
+                from vmware_mcp.hypervisor import get_hypervisor_adapter
+                hyp = get_hypervisor_adapter()
+                target_flag = "fusion" if hyp.hypervisor_family == "fusion" else "ws"
+                cmd = [str(vmrun_bin.path), "-T", target_flag, "checkToolsState", str(norm_vmx)]
                 res = await process_runner.run(cmd, timeout_seconds=10)
                 out = (res.stdout or "").strip().lower()
                 tools_status = out

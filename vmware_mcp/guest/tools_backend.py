@@ -90,7 +90,10 @@ class VMToolsGuestBackend:
     @classmethod
     def _build_auth_args(cls, username: Optional[str], password: Optional[str]) -> List[str]:
         """Construct vmrun authentication flags."""
-        args: List[str] = ["-T", "ws"]
+        from vmware_mcp.hypervisor import get_hypervisor_adapter
+        hyp = get_hypervisor_adapter()
+        target_flag = "fusion" if hyp.hypervisor_family == "fusion" else "ws"
+        args: List[str] = ["-T", target_flag]
         if username:
             args.extend(["-gu", username])
         if password:
@@ -644,7 +647,10 @@ echo 1 > "{done_guest}"
         vmrun = cls._get_vmrun_path()
         norm_vmx = str(vmx_path.resolve())
 
-        cmd = [str(vmrun), "-T", "ws", "installTools", norm_vmx]
+        from vmware_mcp.hypervisor import get_hypervisor_adapter
+        hyp = get_hypervisor_adapter()
+        target_flag = "fusion" if hyp.hypervisor_family == "fusion" else "ws"
+        cmd = [str(vmrun), "-T", target_flag, "installTools", norm_vmx]
         res = await process_runner.run(cmd, timeout_seconds=30)
         return {
             "success": res.exit_code == 0,

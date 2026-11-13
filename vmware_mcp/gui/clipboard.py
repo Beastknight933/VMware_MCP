@@ -23,9 +23,16 @@ class ClipboardController:
 
     @classmethod
     def get_clipboard_text(cls) -> Dict[str, Any]:
-        """Read the current text content from the clipboard across Windows and Linux."""
+        """Read the current text content from the clipboard across Windows, Linux, and macOS."""
         import sys
         if not HAS_WIN32_CLIPBOARD:
+            if sys.platform.startswith("darwin"):
+                import asyncio
+                from vmware_mcp.gui.macos_gui import MacOSGUIController
+                try:
+                    return asyncio.run(MacOSGUIController.get_clipboard_text())
+                except Exception as e:
+                    return {"content": "", "length": 0, "has_text": False, "error": str(e)}
             if sys.platform.startswith("linux"):
                 import asyncio
                 from vmware_mcp.gui.linux_gui import LinuxGUIController
@@ -63,6 +70,14 @@ class ClipboardController:
         """Place text on the clipboard for pasting into the virtual machine."""
         import sys
         if not HAS_WIN32_CLIPBOARD:
+            if sys.platform.startswith("darwin"):
+                import asyncio
+                from vmware_mcp.gui.macos_gui import MacOSGUIController
+                try:
+                    success = asyncio.run(MacOSGUIController.set_clipboard_text(text))
+                    return {"bytes_set": len(text.encode("utf-8")) if success else 0, "success": success}
+                except Exception as e:
+                    return {"bytes_set": 0, "success": False, "error": str(e)}
             if sys.platform.startswith("linux"):
                 import asyncio
                 from vmware_mcp.gui.linux_gui import LinuxGUIController
@@ -74,7 +89,7 @@ class ClipboardController:
             raise VMwareUnsupportedCapabilityError(
                 capability="clipboard_write",
                 deployment_mode="docker",
-                remediation="Clipboard access requires native graphical environment (Win32 or Linux X11/Wayland).",
+                remediation="Clipboard access requires native graphical environment (Win32, Linux X11/Wayland, or macOS).",
             )
         try:
             win32clipboard.OpenClipboard()

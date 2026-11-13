@@ -7,6 +7,7 @@ import sys
 from typing import Optional
 
 from vmware_mcp.host.base import HostOSAdapter, HostSessionInfo, ServiceStatus
+from vmware_mcp.host.darwin import DarwinHostAdapter
 from vmware_mcp.host.linux import LinuxHostAdapter
 from vmware_mcp.host.windows import WindowsHostAdapter
 
@@ -17,7 +18,9 @@ def get_host_adapter() -> HostOSAdapter:
     """Resolve and return the singleton host operating system adapter."""
     global _host_adapter_instance
     if _host_adapter_instance is None:
-        if sys.platform.startswith("linux"):
+        if sys.platform.startswith("darwin"):
+            _host_adapter_instance = DarwinHostAdapter()
+        elif sys.platform.startswith("linux"):
             _host_adapter_instance = LinuxHostAdapter()
         elif sys.platform.startswith("win"):
             _host_adapter_instance = WindowsHostAdapter()

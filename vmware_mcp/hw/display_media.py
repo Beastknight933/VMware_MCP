@@ -413,11 +413,14 @@ class DeviceManager:
             env = EnvironmentDetector.detect()
             vmrun_bin = env.binaries.get("vmrun.exe") or env.binaries.get("vmrun")
             if vmrun_bin and vmrun_bin.exists:
+                from vmware_mcp.hypervisor import get_hypervisor_adapter
+                hyp = get_hypervisor_adapter()
+                target_flag = "fusion" if hyp.hypervisor_family == "fusion" else "ws"
                 mode_str = "readonly" if read_only else "writable"
                 cmd = [
                     str(vmrun_bin.path),
                     "-T",
-                    "ws",
+                    target_flag,
                     "addSharedFolder",
                     str(vmx_path),
                     g_name,
@@ -427,7 +430,7 @@ class DeviceManager:
                 cmd_mode = [
                     str(vmrun_bin.path),
                     "-T",
-                    "ws",
+                    target_flag,
                     "setSharedFolderState",
                     str(vmx_path),
                     g_name,
@@ -493,10 +496,13 @@ class DeviceManager:
             env = EnvironmentDetector.detect()
             vmrun_bin = env.binaries.get("vmrun.exe") or env.binaries.get("vmrun")
             if vmrun_bin and vmrun_bin.exists:
+                from vmware_mcp.hypervisor import get_hypervisor_adapter
+                hyp = get_hypervisor_adapter()
+                target_flag = "fusion" if hyp.hypervisor_family == "fusion" else "ws"
                 cmd = [
                     str(vmrun_bin.path),
                     "-T",
-                    "ws",
+                    target_flag,
                     "removeSharedFolder",
                     str(vmx_path),
                     share_name,

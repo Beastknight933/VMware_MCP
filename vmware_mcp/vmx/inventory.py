@@ -16,14 +16,17 @@ class InventoryManager:
 
     DEFAULT_INVENTORY_PATH = Path.home() / "AppData" / "Roaming" / "VMware" / "inventory.vmls"
     LINUX_INVENTORY_PATH = Path.home() / ".vmware" / "inventory.vmls"
+    DARWIN_INVENTORY_PATH = Path.home() / "Library" / "Application Support" / "VMware Fusion" / "vmInventory"
 
     @classmethod
     def get_default_inventory_path(cls) -> Path:
-        """Resolve the active inventory.vmls path based on platform and file existence."""
+        """Resolve the active inventory file based on platform and file existence."""
         from vmware_mcp.hypervisor import get_hypervisor_adapter
         hyp_path = get_hypervisor_adapter().get_inventory_path()
         if hyp_path.is_file():
             return hyp_path
+        if cls.DARWIN_INVENTORY_PATH.is_file():
+            return cls.DARWIN_INVENTORY_PATH
         if cls.LINUX_INVENTORY_PATH.is_file():
             return cls.LINUX_INVENTORY_PATH
         if cls.DEFAULT_INVENTORY_PATH.is_file():
@@ -77,22 +80,30 @@ class InventoryManager:
         return None
 
     def find_by_path(self, path: Path) -> Optional[Dict[str, Any]]:
-        """Look up inventory record by normalized VMX path."""
+        """Look up inventory record by normalized VMX or .vmwarevm bundle path."""
         norm_target = path.resolve()
         for item in self.list_inventory():
-            if Path(item["vmx_path"]).resolve() == norm_target:
+            item_path = Path(item["vmx_path"]).resolve()
+            if item_path == norm_target:
+                return item
+            if norm_target.suffix.lower() == ".vmwarevm" and item_path.parent == norm_target:
                 return item
         return None
 
     def register_vm(self, vmx_path: Path, display_name: Optional[str] = None) -> bool:
-        """Register a virtual machine into inventory.vmls."""
-        if not vmx_path.is_file():
-            raise FileNotFoundError(f"Cannot register non-existent VMX file: {vmx_path}")
+        """Register a virtual machine into inventory."""
+        target_path = vmx_path
+        if target_path.is_dir() and target_path.suffix.lower() == ".vmwarevm":
+            from vmware_mcp.hypervisor.fusion_macos import FusionMacOSBackend
+            target_path = FusionMacOSBackend().resolve_vmx_from_bundle(target_path)
+
+        if not target_path.is_file():
+            raise FileNotFoundError(f"Cannot register non-existent VMX file: {target_path}")
 
         # If already registered, return True
-        existing = self.find_by_path(vmx_path)
+        existing = self.find_by_path(target_path)
         if existing:
-            logger.debug(f"VM already registered in inventory: {vmx_path}")
+            logger.debug(f"VM already registered in inventory: {target_path}")
             return True
 
         entries = VMXParser.parse_file(self.inventory_path) if self.inventory_path.is_file() else {".encoding": "UTF-8"}

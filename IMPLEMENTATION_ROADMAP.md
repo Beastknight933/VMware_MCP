@@ -38,8 +38,11 @@ flowchart TD
     P9["Phase 9: Windows Host Bridge Implementation<br/>(COMPLETED & VERIFIED)"]
     P10["Phase 10: Docker Deployment & Client Config<br/>(COMPLETED & VERIFIED)"]
     P11["Phase 11: Cross-Deployment Validation<br/>(COMPLETED & VERIFIED)"]
+    P12["Phase 12: Cross-Platform Decoupling<br/>(COMPLETED & VERIFIED)"]
+    P13["Phase 13: Native Linux Support<br/>(COMPLETED & VERIFIED)"]
+    P14["Phase 14: Native macOS & Fusion<br/>(COMPLETED & VERIFIED)"]
 
-    P1 --> P2 --> P3 --> P4 --> P5 --> P6 --> P7 --> P8 --> P9 --> P10 --> P11
+    P1 --> P2 --> P3 --> P4 --> P5 --> P6 --> P7 --> P8 --> P9 --> P10 --> P11 --> P12 --> P13 --> P14
 ```
 
 ---
@@ -277,6 +280,49 @@ flowchart TD
     - Preserved 100% backward compatibility for all 131 universal MCP tool schemas.
 - **Verification Gate**:
   - Complete project test suite: **242 passed in 56.93s (100% pass rate)**. Zero regressions across Windows and Linux.
+
+---
+
+### Phase 14: Native macOS and VMware Fusion Support
+- **Status**: **COMPLETE & VERIFIED** (Passes all automated tests).
+- **Delivered Capabilities**:
+  - Native macOS Host Integration (`vmware_mcp.host.darwin`):
+    - `DarwinHostAdapter` implementation with dynamic CPU architecture discovery (`arm64` vs `x86_64`, `is_apple_silicon`).
+    - Aqua graphical session inspection (`pgrep "WindowServer"`, `pgrep "loginwindow"`).
+    - Real-time desktop lock detection querying `ScreenSaverEngine`.
+    - Native `launchctl list` service queries for `com.vmware.*` background services.
+    - BSD `ifconfig` virtual network parsing (interface status, broadcast addresses, IPv4 subnetting).
+    - App bundle version detection from `Info.plist` (`CFBundleShortVersionString`, `CFBundleVersion`).
+    - Secure macOS Keychain credential storage (`security find-generic-password` / `add-generic-password`).
+    - Privacy permission pre-flight checks: Accessibility (`AXIsProcessTrusted`) and Screen Recording (`CGPreflightScreenCaptureAccess`), raising `ERR_MACOS_PERMISSION_DENIED` with actionable remediation when permissions are missing.
+  - Native VMware Fusion Hypervisor Backend (`vmware_mcp.hypervisor.fusion_macos`):
+    - First-class `FusionMacOSBackend` discovering `.app` bundle installations (`/Applications/VMware Fusion.app`).
+    - Binaries discovery in `Contents/Public` (`vmrun`), `Contents/Library` (`vmrest`, `vmware-vdiskmanager`, `vnetlib`), and `Contents/MacOS` (`vmcli`, `vmss2core`, `vmware-kvm`).
+    - macOS configuration paths: `~/Library/Application Support/VMware Fusion/vmInventory`, `/Library/Preferences/VMware Fusion/vmnet-dhcpd-vmnet8.leases`, `/Library/Preferences/VMware Fusion/vmnet8/nat.conf`.
+    - Enforced `-T fusion` vmrun CLI flag formulation for all Fusion commands (`start`, `stop`, `reset`, `suspend`, `pause`, `unpause`, `snapshot`, `revertToSnapshot`, `deleteSnapshot`, `clone`, `deleteVM`, `list`, `checkToolsState`, `getGuestIPAddress`, `runProgramInGuest`, `installTools`), replacing `-T ws`.
+    - Seamless `.vmwarevm` package/bundle directory resolution to internal `.vmx` files in `FusionMacOSBackend` and `InventoryManager`.
+  - Apple Silicon Hardware Virtualization Boundaries (`vmware_mcp.hypervisor.architecture`):
+    - `ArchitectureValidator` enforcing Apple Silicon hardware constraints.
+    - Detects guest OS architecture from `.vmx` configuration (`guestOS`, `virtualHW.architecture`).
+    - Intercepts VM power-on and VM creation on Apple Silicon hosts when target VM is x86/x86_64, raising `ERR_ARCHITECTURE_INCOMPATIBLE` (`VMwareArchitectureIncompatibleError`) with clear diagnostic explanation.
+  - Native macOS GUI & Window Automation (`vmware_mcp.gui.macos_gui`):
+    - `MacOSGUIController` implementing AppleScript (`osascript`) window enumeration, focus, and fullscreen toggling.
+    - Keystroke injection via AppleScript System Events.
+    - Coordinate mouse clicks via `cliclick` and fallback mechanisms.
+    - Clipboard synchronization via macOS native `pbcopy` and `pbpaste`.
+    - Window and display capture via macOS native `screencapture -x -l <wid>` with region fallback.
+    - Direct MKS hypervisor framebuffer capture fallback (`vmcli MKS captureScreenshot`).
+  - Security Authorization (`vmware_mcp.security.host_guard`):
+    - Added macOS host binaries (`osascript`, `screencapture`, `pbcopy`, `pbpaste`, `security`, `launchctl`, `ifconfig`, `open`, `hdiutil`, `cliclick`, `sw_vers`, `pgrep`, `defaults`) to authorized whitelist.
+  - Quality Assurance & Platform Verification:
+    - Author `tests/test_macos_host_adapter.py` (10 tests).
+    - Author `tests/test_fusion_hypervisor_backend.py` (11 tests).
+    - Author `tests/test_apple_silicon_compatibility.py` (7 tests).
+    - Author `tests/test_macos_gui_automation.py` (10 tests).
+    - Author `tests/test_macos_cross_platform_integration.py` (4 tests).
+    - Preserved 100% backward compatibility for all 131 universal MCP tool schemas.
+- **Verification Gate**:
+  - Complete project test suite: **284 passed in 57.22s (100% pass rate)**. Zero regressions across Windows, Linux, and macOS Fusion.
 
 ---
 

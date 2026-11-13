@@ -79,6 +79,20 @@ class HostOSAdapter(ABC):
     def is_darwin(self) -> bool:
         return self.platform_name == "darwin"
 
+    @property
+    def cpu_architecture(self) -> str:
+        """Return host CPU architecture ('x86_64', 'arm64', etc.)."""
+        import platform
+        mach = platform.machine().lower()
+        if mach in ("arm64", "aarch64"):
+            return "arm64"
+        return "x86_64"
+
+    @property
+    def is_apple_silicon(self) -> bool:
+        """Return True if host is Apple Silicon (darwin + arm64)."""
+        return self.is_darwin and self.cpu_architecture == "arm64"
+
     @abstractmethod
     def get_session_info(self) -> HostSessionInfo:
         """Inspect host session, login state, display server, and desktop environment."""

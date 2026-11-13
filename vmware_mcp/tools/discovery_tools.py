@@ -255,7 +255,10 @@ def register_discovery_tools(server: Any) -> None:
                 bin_info = env.binaries.get("vmrun.exe") or env.binaries.get("vmrun")
                 vmrun_bin = bin_info.path if bin_info and bin_info.exists else (env.install_path / "vmrun.exe" if env.install_path else Path("vmrun"))
                 try:
-                    res = await process_runner.run([str(vmrun_bin), "-T", "ws", "list"], timeout=10.0)
+                    from vmware_mcp.hypervisor import get_hypervisor_adapter
+                    hyp = get_hypervisor_adapter()
+                    target_flag = "fusion" if hyp.hypervisor_family == "fusion" else "ws"
+                    res = await process_runner.run([str(vmrun_bin), "-T", target_flag, "list"], timeout=10.0)
                     if res.success:
                         lines = [line.strip() for line in res.stdout.splitlines() if line.strip()]
                         for line in lines:
