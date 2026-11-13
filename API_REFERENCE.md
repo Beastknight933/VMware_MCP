@@ -1,10 +1,10 @@
 # UNIVERSAL VMWARE WORKSTATION MCP: COMPLETE API REFERENCE
 
-This document provides the formal Model Context Protocol (MCP) tool specifications for the **Universal VMware Workstation MCP Server** across Phases 1, 2, 3, 4, and 5. All tools accept structured JSON arguments and return verified JSON payloads.
+This document provides the formal Model Context Protocol (MCP) tool specifications for the **Universal VMware Workstation MCP Server** across Phases 1, 2, 3, 4, 5, and 6. All tools accept structured JSON arguments and return verified JSON payloads.
 
 ---
 
-## 1. Summary of Exposed Tools (102 Tools Total)
+## 1. Summary of Exposed Tools (121 Tools Total)
 
 ### Foundational Discovery & Diagnostics (Phase 1 - 7 Tools)
 1. `vmware_detect_installation`: Detects installation paths, product codes, registry keys, and available binary executables.
@@ -127,6 +127,31 @@ This document provides the formal Model Context Protocol (MCP) tool specificatio
 100. `gui_get_clipboard`: Reads current text content from the clipboard (synchronized with the guest VM via VMware Tools).
 101. `gui_set_clipboard`: Places text onto the clipboard for pasting into the virtual machine.
 102. `gui_configure_vnc`: Enables or configures VMware Workstation's native headless VNC server in the VMX for direct RFB protocol access.
+
+### Virtual Networking Management (Phase 6 - 8 Tools)
+103. `net_list_vmnets`: Discovers all VMware virtual networks (VMnet0 to VMnet19), topologies (bridged, host_only, nat), subnets, DHCP settings, and host adapters.
+104. `net_list_dhcp_leases`: Query active and recorded DHCP leases from the VMware DHCP server (VMnetDHCP), correlating IPs, MACs, and client hostnames.
+105. `net_list_port_forwarding`: Inspect inbound NAT port forwarding rules configured in `vmnetnat.conf` (mapping host ports to guest VM IP:port).
+106. `net_add_port_forwarding`: Add a TCP or UDP inbound port forwarding rule to VMware NAT (`vmnetnat.conf`).
+107. `net_remove_port_forwarding`: Remove an inbound NAT port forwarding rule from `vmnetnat.conf` by protocol and host port.
+108. `net_test_connectivity`: Test network reachability from host to target IP via ICMP echo ping and TCP service port probing.
+109. `net_test_vm_connectivity`: Resolve a virtual machine's MAC address from its VMX, look up its assigned IP, and run reachability tests.
+110. `net_troubleshoot`: Run deep diagnostic analysis across VMware networking services, host adapters, DHCP status, and NAT configuration.
+
+### Storage & VMDK Chain Management (Phase 6 - 9 Tools)
+111. `storage_discover_disks`: Scan a folder for VMware Virtual Disks (`.vmdk`), parsing capacities, formats, and filtering extent slices.
+112. `storage_inspect_vmdk`: Inspect complete VMDK descriptor details (CID, parentCID, extents, storage format, capacity, geometry, and adapter type).
+113. `storage_create_disk`: Create a new virtual disk (`.vmdk`) using `vmware-vdiskmanager` (supports growable, split, and preallocated formats).
+114. `storage_expand_disk`: Expand an existing virtual disk (`.vmdk`) to a larger capacity with snapshot dependency safety validation.
+115. `storage_convert_disk`: Convert virtual disk storage format (e.g. split sparse to monolithic, or thin to preallocated) via `vmware-vdiskmanager`.
+116. `storage_check_disk`: Execute consistency and chain validation checks on a virtual disk using `vmware-vdiskmanager -R` and `-e`.
+117. `storage_validate_chain`: Inspect and validate a snapshot delta disk dependency chain (verifying CID -> parentCID linkages and detecting broken links).
+118. `storage_discover_isos`: Search common host folders for ISO images and correlate which virtual machines currently mount each image.
+119. `storage_inspect_iso`: Inspect an ISO image file's validity, size in MB/GB, and check ISO 9660 volume descriptors.
+
+### Automated OS Installation (Phase 6 - 2 Tools)
+120. `install_automated_os`: Execute end-to-end unattended virtual machine installation pipeline (provisions VM, synthesizes unattended floppy, attaches ISO, and boots).
+121. `install_generate_unattended_config`: Generate distribution-specific unattended installation files (`autounattend.xml`, `preseed.cfg`, `ks.cfg`, or cloud-init `user-data`).
 
 ---
 
@@ -297,4 +322,43 @@ This allows multimodal AI models (e.g. Gemini 2.5 / Claude 3.7 / GPT-4o) to visu
 - Navigation: `enter` (`0x28`), `esc` (`0x29`), `tab` (`0x2B`), `space` (`0x2C`), `backspace` (`0x2A`), `delete` (`0x4C`)
 - Cursor Keys: `up` (`0x52`), `down` (`0x51`), `left` (`0x50`), `right` (`0x4F`)
 - Modifiers Bitmask: `ctrl` (`0x01`), `shift` (`0x02`), `alt` (`0x04`), `gui`/`win` (`0x08`)
+
+---
+
+## 5. Networking, Storage & Automated Installation Architecture (Phase 6)
+
+### A. Virtual Networking Subsystem
+- **VMnet Topology**: Supports VMnet0 (Bridged), VMnet1 (Host-only default), VMnet8 (NAT default), and custom virtual networks (VMnet2 through VMnet19).
+- **Host Network Adapter Binding**: Queries Windows `Get-NetAdapter` and `Get-NetIPAddress` to dynamically correlate host interface aliases (e.g. `VMware Network Adapter VMnet8`), MAC addresses, and assigned IP subnets with hypervisor segments.
+- **DHCP Leases & State**: Directly parses `C:\ProgramData\VMware\vmnetdhcp.conf` and `vmnetdhcp.leases` to map real-time allocated IPs, client hostnames, and expiration timestamps without requiring active guest credentials.
+- **NAT Port Forwarding**: Parses and mutates `C:\ProgramData\VMware\vmnetnat.conf` (`[incomingtcp]` and `[incomingudp]`), enabling agents to expose guest services (SSH, HTTP, databases) to the host or external network with duplicate conflict validation and automatic backup preservation.
+- **Reachability & Port Probing**: Performs asynchronous ICMP ping and multi-port TCP handshakes (e.g. 22 SSH, 5985 WinRM, 80 HTTP, 443 HTTPS) to verify end-to-end guest connectivity.
+
+### B. Storage & VMDK Chain Integrity
+- **Descriptor Parsing**: Supports standalone text descriptors and monolithic sparse headers (extracting embedded descriptors from binary `KDMV` / `0x564d444b` structures).
+- **Snapshot Dependency Safety Gate**: Enforces strict validation (`DiskChainValidator.validate_safe_mutation`). Prohibits direct expansion, format conversion, or deletion of parent VMDK disks while dependent child snapshot delta disks (`-000001.vmdk`) exist.
+- **Chain Continuity**: Verifies that every delta disk's `parentCID` matches its parent's `CID` and that all extent slices exist on disk.
+- **vdiskmanager Integration**: Wraps native `vmware-vdiskmanager.exe` for disk creation (`-c`), expansion (`-x`), conversion (`-r`), and consistency auditing (`-R`, `-e`).
+- **ISO Media Correlation**: Discovers local ISO installation images and inspects ISO 9660 primary volume descriptors (`CD001` magic at sector 16), cross-referencing which VMs currently mount each image.
+
+### C. Reusable Automated Unattended OS Installation Engine
+- **End-to-End Orchestration**: Ingests an `InstallationPlan` and coordinates:
+  1. VM provisioning (Hardware Version 22).
+  2. Hardware sizing (vCPU cores/sockets, RAM, UEFI firmware, Secure Boot).
+  3. Virtual network adapter configuration (NAT / Bridged / Host-Only).
+  4. ISO attachment to primary CD/DVD drive.
+  5. Pure-Python virtual floppy synthesis (`unattended.flp`) injected as `floppy0:0`.
+  6. BIOS/UEFI boot order configuration (`cdrom,hdd,floppy`).
+  7. Automated credential vault enrollment.
+  8. Background power-on and progress monitoring with periodic MKS framebuffer captures.
+  9. Post-installation media ejection (`hw_eject_iso`).
+  10. Verification of running OS via VMware Tools and network acquisition.
+- **Distribution Profiles**:
+  - **Ubuntu**: Generates cloud-init `user-data` and `meta-data` for automated Subiquity autoinstall.
+  - **Debian**: Generates automated `preseed.cfg`.
+  - **Fedora / RHEL**: Generates Kickstart `ks.cfg`.
+  - **CachyOS / Arch Linux**: Generates automated bootstrap scripts.
+  - **Windows 11 / Windows Server**: Generates `autounattend.xml` with automated partitioning, OOBE bypass, unattended admin account setup, and VM `LabConfig` registry bypasses (`BypassTPMCheck`, `BypassSecureBootCheck`, `BypassRAMCheck`, `BypassStorageCheck`).
+- **Pure-Python 1.44MB FAT12 Floppy Builder**: `UnattendedMediaBuilder.create_fat12_floppy` creates bit-accurate standard FAT12 virtual floppy images containing unattended files directly in memory with zero external dependencies, compatible with Windows Setup and Linux preseed.
+
 

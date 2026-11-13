@@ -3,8 +3,8 @@
 [![Architecture](https://img.shields.io/badge/Architecture-Modular%20Multi--Engine-blue.svg)](ARCHITECTURE.md)
 [![Compatibility](https://img.shields.io/badge/Target-VMware%20Workstation%2025H2-green.svg)](COMPATIBILITY.md)
 [![Protocol](https://img.shields.io/badge/Protocol-Model%20Context%20Protocol%20(MCP)-orange.svg)](API_REFERENCE.md)
-[![Tests](https://img.shields.io/badge/Tests-93%20Passing-brightgreen.svg)](tests/)
-[![Tools](https://img.shields.io/badge/Tools-102%20Exposed-purple.svg)](API_REFERENCE.md)
+[![Tests](https://img.shields.io/badge/Tests-108%20Passing-brightgreen.svg)](tests/)
+[![Tools](https://img.shields.io/badge/Tools-121%20Exposed-purple.svg)](API_REFERENCE.md)
 [![License](https://img.shields.io/badge/License-Apache%202.0-lightgrey.svg)](LICENSE)
 
 A comprehensive, client-independent, production-grade Model Context Protocol (MCP) server providing deep hypervisor control, automated provisioning, virtual hardware configuration, guest OS operations, and diagnostics for **VMware Workstation Pro 25H2** on Windows hosts.
@@ -28,7 +28,7 @@ python -m pip install -r requirements.txt
 # Run server over standard stdio
 python -m vmware_mcp
 
-# Or run automated test suite (93 tests passing)
+# Or run automated test suite (108 tests passing)
 python -m pytest -v
 ```
 
@@ -36,7 +36,7 @@ Full setup instructions for Windows, environment variables, and client configs (
 
 ---
 
-## 🛠️ Implemented Subsystems (102 Tools)
+## 🛠️ Implemented Subsystems (121 Tools)
 
 ### 1. Foundational Discovery & Diagnostics (Phase 1 - 7 Tools)
 - `vmware_health`: Full health inspection of installation, essential services, binaries, and WHP coexistence.
@@ -79,6 +79,11 @@ Full setup instructions for Windows, environment variables, and client configs (
 - **Mouse Control**: `gui_move_mouse`, `gui_click` (left/right/middle), `gui_double_click`, `gui_scroll` (targets Win32 `MKSEmbedded` viewport with client coordinate validation).
 - **Resolution & Window Management**: `gui_set_resolution` (dynamic hypervisor resolution adjustment via `vmcli`), `gui_set_window_mode` (fullscreen/windowed toggling).
 - **Clipboard & Remote RFB**: `gui_get_clipboard`, `gui_set_clipboard` (host-guest clipboard synchronization), `gui_configure_vnc` (native headless RFB server configuration in VMX).
+
+### 6. Networking, Storage & Automated Installation (Phase 6 - 19 Tools)
+- **Virtual Networking Management**: `net_list_vmnets` (discovers VMnet0-19 topologies, subnets, DHCP, host adapters), `net_list_dhcp_leases` (real-time IP/MAC/hostname lease tracking), `net_list_port_forwarding`, `net_add_port_forwarding`, `net_remove_port_forwarding` (NAT `vmnetnat.conf` TCP/UDP rules), `net_test_connectivity`, `net_test_vm_connectivity` (ICMP ping & multi-port TCP handshakes), `net_troubleshoot` (comprehensive network health audit).
+- **Storage & VMDK Chain Auditing**: `storage_discover_disks` (folder scanner with extent slice filtering), `storage_inspect_vmdk` (CID, parentCID, extents, ddb geometry, adapter), `storage_create_disk`, `storage_expand_disk`, `storage_convert_disk` (via native `vmware-vdiskmanager`), `storage_check_disk` (consistency `-R` and chain `-e` checks), `storage_validate_chain` (snapshot delta CID continuity validation with child dependency safety gates), `storage_discover_isos`, `storage_inspect_iso` (ISO 9660 volume descriptor check and VM mount correlation).
+- **Automated OS Installation**: `install_automated_os` (reusable end-to-end unattended installer pipeline for Ubuntu, Debian, Fedora, CachyOS/Arch, and Windows 11/Server), `install_generate_unattended_config` (synthesizes `autounattend.xml`, `preseed.cfg`, `ks.cfg`, `user-data` and packages into pure-Python 1.44MB FAT12 virtual floppy images).
 
 ---
 

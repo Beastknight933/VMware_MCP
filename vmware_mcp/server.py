@@ -14,6 +14,7 @@ from vmware_mcp.tools.hw_compute_tools import register_compute_tools
 from vmware_mcp.tools.hw_device_tools import register_device_tools
 from vmware_mcp.tools.hw_network_tools import register_network_tools
 from vmware_mcp.tools.hw_storage_tools import register_storage_tools
+from vmware_mcp.tools.phase6_tools import register_phase6_tools
 from vmware_mcp.tools.vm_lifecycle_tools import register_lifecycle_tools
 from vmware_mcp.tools.vm_management_tools import register_management_tools
 from vmware_mcp.tools.vm_snapshot_tools import register_snapshot_tools
@@ -68,5 +69,8 @@ def create_server(config: Optional[VMwareMCPConfig] = None) -> MCPServer:
     # 10. Register GUI, Display & Input Automation (Phase 5)
     register_gui_tools(server)
 
-    logger.info("Registered all VMware hypervisor, virtual hardware, in-guest, and GUI automation tools.")
+    # 11. Register Networking, Storage & Automated Installation (Phase 6)
+    register_phase6_tools(server)
+
+    logger.info("Registered all VMware hypervisor, virtual hardware, in-guest, GUI, networking, storage, and automated installation tools.")
     return server
