@@ -1,202 +1,320 @@
 # SYSTEM ARCHITECTURE: UNIVERSAL VMWARE WORKSTATION MCP
+## Production Dual-Deployment Platform & Windows Host Bridge Specification
 
-This document details the modular system architecture for the **Universal VMware Workstation Model Context Protocol (MCP) Server**. It specifies the internal components, subsystem boundaries, data flow pipelines, verification engines, and security boundaries designed for VMware Workstation Pro 25H2 on Windows hosts.
+This document defines the finalized, production-grade system architecture for the **Universal VMware Workstation Model Context Protocol (MCP) Server**. It specifies the dual deployment architecture (Native Windows and Docker-based), the independent Windows Host Bridge, the Dual Control system (Headless and GUI), the unified tool interface, the dynamic capability registry, and the multi-layered security model.
 
 ---
 
 ## 1. High-Level Architectural Blueprint
 
-The platform is designed around strict separation of concerns, ensuring that client LLM agents (Antigravity, Claude Code, OpenAI Codex, or any standard MCP client) interact with an elegant, context-optimized tool surface, while the underlying execution layers dynamically orchestrate the optimal VMware interface (`dictTool`, `vmcli`, `vmrun`, `vmrest`, `vmware-vdiskmanager`, direct VMX parsing, or host network sniffing).
+The platform is designed around strict separation of concerns, ensuring that client LLM agents (Google Antigravity, OpenAI Codex, Claude Code, or any standard MCP client) interact with a consistent, context-optimized tool surface, while the underlying execution layers dynamically orchestrate between Headless and GUI backends across Native Windows and Docker environments.
 
 ```mermaid
 flowchart TD
     subgraph Client_Layer ["MCP Client Layer (Agnostic)"]
-        Client["AI Agent / MCP Client<br/>(Antigravity, Codex, Claude Code, etc.)"]
+        Client["AI Agent / MCP Client<br/>(Google Antigravity, OpenAI Codex, Claude Code, etc.)"]
     end
 
-    subgraph Server_Boundary ["Universal VMware MCP Platform"]
-        MCP_Core["Central MCP Server Engine<br/>(JSON-RPC 2.0 / stdio / SSE Transports)"]
+    subgraph Deployment_Choices ["Dual Deployment Architectures"]
+        subgraph Native_Deployment ["Mode A: Native Windows Deployment (Primary & Reference)"]
+            MCP_Native["Universal VMware MCP Server<br/>(Local Python Runtime)"]
+            Transport_Local["Transport: stdio / Streamable HTTP (Port 8000)"]
+            Native_Bridge["Local / In-Process Host Bridge<br/>(Direct Win32, CLI & Filesystem)"]
+        end
+
+        subgraph Docker_Deployment ["Mode B: Docker Deployment (Containerized)"]
+            MCP_Container["Universal VMware MCP Container<br/>(Isolated Linux/Windows Container)"]
+            Transport_HTTP["Transport: Streamable HTTP / SSE (Port 8000)"]
+            Host_Comm["Authenticated Host Comm Layer<br/>(Pairing Token / HMAC Authenticated IPC)"]
+        end
+    end
+
+    subgraph Host_Bridge_Layer ["Interactive Windows Host Bridge (User Session)"]
+        Host_Bridge["Windows Host Bridge Daemon<br/>(Runs in Interactive Desktop User Session - NOT Session 0)"]
         
-        subgraph Orchestration ["Orchestration & Assurance Layer"]
-            Workflow["Workflow Execution Engine<br/>(Composite Multi-Stage Pipelines)"]
-            Verification["Operation Verification Engine<br/>(Pre-flight, Post-Verification & Rollback)"]
-            Audit["Audit Logging & Security Boundary<br/>(Structured JSON Audit Log)"]
-        end
-
-        subgraph Core_Engines ["Specialized Hypervisor Engines"]
-            Discovery["Capability Discovery Engine<br/>(Path, Registry, Services, WHP)"]
-            ExecEngine["Command Execution Engine<br/>(Async Process Runner, Concurrency, Timeouts)"]
-            ConfigEngine["Configuration & VMX Engine<br/>(dictTool, Inventory, VMX Parser)"]
-            DiskEngine["Virtual Disk Engine<br/>(vmware-vdiskmanager, mkisofs ISO Builder)"]
-            NetEngine["Virtual Network Engine<br/>(vmnetdhcp.leases Parser, NAT Manager)"]
-            GuestEngine["Guest Interaction Engine<br/>(VMware Tools / VIX Script Runner)"]
-            MKSEngine["MKS & GUI Engine<br/>(vmcli MKS Screenshot, Key Injection, VNC)"]
-            DiagEngine["Diagnostics & Forensics Engine<br/>(vmss2core, Lockfile & vmware.log Parser)"]
+        subgraph Bridge_Subsystems ["Host Bridge Capabilities"]
+            Win32_GUI["Win32 Window Management<br/>(Handles, DWM, Placement)"]
+            Screen_Capture["Screen Capture Engine<br/>(MKS Framebuffer, Window Grab)"]
+            HID_Input["HID Virtual Input Injection<br/>(SendInput, Scancodes, Mouse)"]
+            Clip_UIA["Clipboard & UI Automation<br/>(Sync, Accessibility Tree)"]
+            Host_Process["Host Process & Services<br/>(vmware.exe, VMnetDHCP, NAT)"]
+            Host_FS["Host Boundary Filesystem<br/>(PathGuard Confinement, VMX, VMDK)"]
         end
     end
 
-    subgraph VMware_Host ["Host Virtualization & System Layer"]
-        B_CLI["VMware CLI Utilities<br/>(vmcli, vmrun, dictTool, vdiskmanager)"]
-        B_REST["VMware REST Daemon<br/>(vmrest.exe - Port 8697)"]
-        B_FILES["VMware Filesystem Artifacts<br/>(.vmx, .vmdk, inventory.vmls, vmnetdhcp.leases)"]
-        B_SERVICES["Windows Host Services<br/>(VMAuthd, VMnetDHCP, VMware NAT, Hyper-V/WHP)"]
-        G_RUNNING["Active Guest Virtual Machine<br/>(vmware-vmx.exe, open-vm-tools / vmtoolsd)"]
+    subgraph VMware_Target ["VMware Hypervisor & Virtual Machines"]
+        Hypervisor_Binaries["VMware 25H2 Binaries<br/>(vmcli, vmrun, dictTool, vdiskmanager)"]
+        VMware_GUI["VMware Workstation GUI<br/>(vmware.exe Desktop Windows)"]
+        Guest_VM["Target Virtual Machines<br/>(Linux / Windows Guests + VMware Tools)"]
     end
 
-    Client <-->|MCP Protocol / JSON-RPC| MCP_Core
-    MCP_Core --> Workflow
-    Workflow --> Verification
-    Workflow --> Audit
-    Verification --> Core_Engines
-    
-    Discovery --> B_SERVICES
-    Discovery --> B_CLI
-    ExecEngine --> B_CLI
-    ConfigEngine --> B_FILES
-    ConfigEngine --> B_CLI
-    DiskEngine --> B_CLI
-    NetEngine --> B_FILES
-    NetEngine --> B_REST
-    GuestEngine --> B_CLI
-    MKSEngine --> B_CLI
-    MKSEngine --> G_RUNNING
-    DiagEngine --> B_FILES
-    DiagEngine --> B_CLI
+    %% Client Connections
+    Client <-->|stdio or HTTP/SSE| MCP_Native
+    Client <-->|Streamable HTTP / SSE| MCP_Container
+
+    %% Native Flow
+    MCP_Native --> Native_Bridge
+    Native_Bridge --> Hypervisor_Binaries
+    Native_Bridge --> VMware_GUI
+    Native_Bridge --> Guest_VM
+
+    %% Docker Flow
+    MCP_Container --> Host_Comm
+    Host_Comm <-->|Authenticated Local IPC<br/>Named Pipe / Secure Local Socket| Host_Bridge
+    Host_Bridge --> Bridge_Subsystems
+    Bridge_Subsystems --> Hypervisor_Binaries
+    Bridge_Subsystems --> VMware_GUI
+    Bridge_Subsystems --> Guest_VM
 ```
 
 ---
 
-## 2. Detailed Subsystem Specifications
+## 2. Dual Deployment Architecture
 
-### 2.1 Central MCP Server Core (`mcp-core`)
-- **Protocol Standards**: Compliant with Model Context Protocol (MCP) Specification (Draft 2024-11-05 / standard spec).
-- **Transports**: Standard I/O (`stdio`) as primary local transport; optional Server-Sent Events (`SSE`) / HTTP for remote daemon mode.
-- **Independence Guarantee**: Zero dependency on vendor-specific agent frameworks (LangChain, LlamaIndex, Google GenAI SDK, Anthropic SDK). Standard JSON Schema definitions for all tools, resources, and prompts.
-- **Context-Preserving Surface**: Exposes 22 high-leverage tools divided into cohesive domains (Lifecycle, Config, Disk, Network, Guest, GUI/MKS, Diagnostics, Workflows), preventing LLM token bloating and tool-selection hallucinations.
+The platform officially supports two deployment topologies sharing an identical tool contract:
 
-### 2.2 Capability Discovery Engine (`discovery-engine`)
-Before any operation executes, the Discovery Engine conducts a deterministic environment audit:
-1. **Binary Locator**: Inspects `HKLM:\SOFTWARE\WOW6432Node\VMware, Inc.\VMware Workstation\InstallPath`, system `PATH`, and standard paths to resolve absolute paths for `vmrun`, `vmcli`, `dictTool`, `vmrest`, `vmware-vdiskmanager`, `vmss2core`, `mkisofs`, and `7za`.
-2. **Version Pinning**: Queries product version and file version (verifying 25H2 build 25219725).
-3. **Hyper-V / WHP Coexistence**: Detects active Microsoft virtualization services (`vmms`, `vmcompute`) and checks if VMware is operating over Windows Hypervisor Platform (WHP).
-4. **Service Health**: Assesses the running status of `VMAuthdService`, `VMnetDHCP`, and `VMware NAT Service`.
-5. **Inventory Mapping**: Reads `%APPDATA%\VMware\inventory.vmls` and maps all known VMs, display names, and VMX locations.
+### 2.1 Mode A: Native Windows Deployment (Primary & Reference Implementation)
+- **Runtime Environment**: Standard Windows user session on Windows 10/11 x64.
+- **Client Transports**:
+  - `stdio`: Zero-latency pipe communication directly managed by local AI clients (Antigravity, Claude Code CLI, OpenAI Codex CLI).
+  - `Streamable HTTP / SSE`: Local daemon listening on `127.0.0.1:8000`.
+- **Execution Path**: The MCP server loads `vmware_mcp.core` and uses in-process host adapters (`LocalHostBridge`) for direct hypervisor CLI dispatch, Win32 API calls, and local filesystem I/O.
+- **Prerequisites**: Python 3.10+ and VMware Workstation Pro 25H2 installed natively on the Windows host. Docker is **not** required.
 
-### 2.3 Command Execution Engine (`exec-engine`)
-1. **Asynchronous Process Execution**: Wraps native Windows process execution (`CreateProcess` / PowerShell) without blocking server event loops.
-2. **Deterministic Timeouts & Process Tree Killing**: Protects against hung hypervisor operations. If `vmrun` or `vmcli` fails to return within the allotted timeout (default 30s; configurable per tool), the execution engine forcefully terminates the process tree.
-3. **Concurrency Locks**: Per-VM mutual exclusion lock prevents conflicting operations (e.g., executing a power-off and snapshot creation on the same VMX concurrently).
-4. **Output Sanitization**: Captures and separates `stdout` and `stderr`, sanitizing ANSI escapes and isolating error messages.
-
-### 2.4 Configuration & VMX Engine (`config-engine`)
-Modifying VMX files is one of the highest risk areas in hypervisor automation:
-1. **Native `dictTool` Integration**: Utilizes Workstation 25H2's native `dictTool.exe` to query, add, update, and remove key-value pairs without risking syntax errors.
-2. **State Guard**: Checks power state before any direct file operation. Direct VMX edits are strictly prevented while a VM is running (which would cause VMware to overwrite the configuration on power-down).
-3. **Atomic Backups**: Whenever a direct configuration change occurs, an atomic backup (`.vmx.bak`) is written and verified before the target is updated.
-4. **GUI Inventory Sync**: Directly synchronizes `inventory.vmls` using `dictTool` when registering or unregistering virtual machines.
-
-### 2.5 Virtual Disk & Storage Engine (`disk-engine`)
-1. **Disk Lifecycle**: Interfaces with `vmware-vdiskmanager.exe` for creating (types 0–4), expanding, shrinking, defragmenting, and converting virtual disks.
-2. **Disk Chain Integrity**: Runs consistency checks (`-e`) before snapshot or clone operations to prevent silent corruption.
-3. **Provisioning Media Builder**: Uses bundled `mkisofs.exe` to generate cloud-init ISOs (`cidata` volume) or Windows Answer files (`autounattend.xml`), allowing 100% automated OS provisioning without external dependencies.
-
-### 2.6 Virtual Network Engine (`net-engine`)
-1. **Multi-Source IP Resolution Pipeline**:
-   - *Tier 1 (Passive)*: Inspects `C:\ProgramData\VMware\vmnetdhcp.leases` and correlates the VM's virtual MAC address (`ethernet0.generatedAddress`) with active DHCP lease records. **Works even when VMware Tools is absent or uninstalled.**
-   - *Tier 2 (Active)*: Queries `vmrun getGuestIPAddress` or `vmrest /vms/{id}/ip` when VMware Tools is running.
-2. **Port Forwarding Management**: Interacts with `vmrest` or parses/updates `C:\ProgramData\VMware\vmnetnat.conf` directly, followed by notifying the NAT service.
-3. **Static DHCP Mapping**: Configures fixed MAC-to-IP bindings via REST or `vmnetdhcp.conf`.
-
-### 2.7 Guest Operating System Engine (`guest-engine`)
-1. **Authentication Handling**: Accepts guest credentials securely per operation or via a transient vault.
-2. **In-Guest Script Execution**: Translates script commands into temporary guest scripts via `vmrun runScriptInGuest` (with `/bin/bash` or `/bin/sh` for Linux; `cmd.exe` or `powershell.exe` for Windows).
-3. **Bidirectional File Transfer**: Streams files to and from the guest filesystem via `CopyFileFromHostToGuest` and `CopyFileFromGuestToHost`.
-4. **Process Supervision**: Lists processes and handles graceful or forced termination inside the guest.
-
-### 2.8 Screen Capture & MKS GUI Engine (`mks-engine`)
-1. **Headless MKS Framebuffer Capture**: Leverages `vmcli.exe "<vmx>" MKS captureScreenshot` to grab PNG screenshots directly from the hypervisor frame buffer without requiring guest OS login or guest credentials.
-2. **Virtual Hardware Keystroke Injection**: Leverages `vmcli.exe "<vmx>" MKS sendKeySequence` and `sendKeyEvent` to inject scancodes directly into the virtual keyboard controller (allowing automated interaction with bootloaders, GRUB menus, and BIOS/UEFI setup).
-3. **VNC Headless Protocol**: Automates setting `RemoteDisplay.vnc.enabled = "TRUE"` and `RemoteDisplay.vnc.port` in the VMX to expose an RFB framebuffer for real-time visual inspection when MKS is unavailable.
-
-### 2.9 Diagnostics & Forensics Engine (`diag-engine`)
-1. **Lockfile Analysis**: Detects `.lck` directories in the VM folder, parses lock ownership, and safely cleans stale locks after host crashes.
-2. **Hypervisor Log Analyzer**: Parses `vmware.log` to identify exact failure reasons (e.g., VT-x disabled in host BIOS, WHP memory allocation failures, unsupported CPU flags, corrupt VMDK descriptors).
-3. **Crash Dump Conversion**: Leverages `vmss2core.exe` to convert `.vmss` or `.vmsn` checkpoint files into GDB ELF core files (Linux) or `memory.dmp` (Windows), empowering the LLM to inspect kernel panics.
-
-### 2.10 Workflow Execution Engine (`workflow-engine`)
-Composite, multi-step orchestration workflows that collapse dozens of low-level steps into reliable single-turn operations:
-- `workflow_provision_linux`: Creates VM -> Creates VMDK -> Generates Cloud-Init ISO -> Attaches ISO -> Powers on -> Polls DHCP leases for IP -> Verifies SSH readiness.
-- `workflow_safe_snapshot`: Checks disk chain consistency -> Pauses VM -> Takes snapshot -> Unpauses VM -> Verifies snapshot hierarchy.
-- `workflow_clean_teardown`: Graceful guest shutdown (with 60s timeout) -> Fallback hard stop -> Unregisters from inventory -> Purges disk files.
+### 2.2 Mode B: Docker-Based Deployment (Containerized)
+- **Runtime Environment**: Containerized execution engine running inside an isolated Docker container.
+- **Client Transport**: Streamable HTTP / Server-Sent Events (SSE) bound to host/container port `8000`.
+- **Host Communication**: The container **never** assumes direct access to the host desktop or hypervisor kernel. Instead, all host-bound operations route through the **Authenticated Host Communication Layer** to the Windows Host Bridge.
+- **Pairing & Authentication**: The container pairs with the Host Bridge using machine-bound pairing tokens and HMAC-signed request envelopes.
+- **Volume Mounts**: Target VM directories can be mounted into the container as read/write volumes, or manipulated via the Host Bridge file proxy.
 
 ---
 
-## 3. Operation Verification & Assurance Protocol
+## 3. Windows Host Bridge Architecture
 
-To eliminate hallucinations and silent failures, every state-changing operation executes within a strict 4-stage lifecycle:
+### 3.1 Purpose & Execution Context
+Capabilities such as window handle inspection, direct frame buffer capture, interactive mouse/keyboard injection, Windows UI Automation (UIA), clipboard synchronization, and host networking configuration cannot run reliably inside an isolated container, nor can they run inside a Windows Service running in **Session 0** (which lacks an interactive desktop window station).
 
-```mermaid
-sequenceDiagram
-    autonumber
-    participant Client as MCP Client / LLM
-    participant Core as MCP Server Core
-    participant Engine as Subsystem Engine
-    participant Verify as Verification Engine
-    participant Target as VMware Hypervisor / Host
+The **Windows Host Bridge** (`vmware_host_bridge`):
+- Runs strictly as an interactive Windows user-session process (Session 1+).
+- Operates with standard user or administrator rights within the user's desktop context.
+- Acts as the authoritative gateway for all host-specific operations requested by containerized or native MCP runtimes.
 
-    Client->>Core: Invoke Tool (e.g., start_vm)
-    Core->>Verify: Pre-flight Verification Check
-    Note over Verify: 1. Target VMX exists?<br/>2. No stale .lck files?<br/>3. PowerState == off?
-    Verify-->>Core: Pre-flight OK
-    Core->>Engine: Execute Operation
-    Engine->>Target: Dispatch CLI / File Command
-    Target-->>Engine: Execution Result & Exit Code
-    Engine->>Verify: Post-Execution Verification Check
-    Note over Verify: Poll PowerState until 'on'<br/>Verify vmware-vmx.exe running
-    Verify-->>Core: Verification Confirmed (State Verified)
-    Core->>Client: Return Structured Success Response (with verified state)
+### 3.2 Authenticated Local IPC Protocol (BridgeProtocol v1.0)
+The Host Bridge exposes a versioned, secure IPC interface:
+- **Local Native Transport**: Windows Named Pipe (`\\.\pipe\vmware_mcp_bridge`) with Windows Security Descriptors restricting access to the local user account.
+- **Container / Remote Transport**: Loopback TCP/HTTP/WebSocket socket bound exclusively to `127.0.0.1:8698` with mandatory Bearer Token or HMAC header authentication.
+- **Protocol Format**: Standardized JSON-RPC 2.0 protocol (`BridgeProtocol v1.0`).
+
+#### Message Envelope Specification:
+```json
+{
+  "jsonrpc": "2.0",
+  "id": "req_84f92c10",
+  "method": "bridge.gui.capture_screenshot",
+  "params": {
+    "vmx_path": "C:\\Virtual Machines\\Ubuntu\\Ubuntu.vmx",
+    "backend": "mks",
+    "include_base64": true
+  },
+  "auth": {
+    "token": "hmac_sha256_signature_or_shared_secret",
+    "timestamp": 1731535200
+  },
+  "timeout_sec": 30.0
+}
 ```
 
-### 3.1 Pre-Flight Checks
-- Validates file paths, disk space, and VM lock status before invoking destructive or power commands.
-- Confirms state prerequisites (e.g., disk expansion requires VM to be powered off).
+### 3.3 Host Bridge Capabilities & Services
+The Host Bridge exposes 10 distinct service domains:
+1. **Window Management**: Enumerates top-level Win32 windows (`FindWindowEx`, `GetWindowText`), locates `vmware.exe` tabs, queries window rectangles, and manages window states (minimize, restore, bring to foreground).
+2. **Screen Capture**: Dispatches headless MKS framebuffer capture (`vmcli MKS captureScreenshot`) or interactive window grabs (`PrintWindow` / DWM API).
+3. **HID Input Injection**: Injects scancodes and virtual keystrokes directly via `SendInput` or hypervisor scancode streams; moves, clicks, and scrolls the virtual or desktop cursor.
+4. **Clipboard Synchronization**: Reads and writes text and bitmap data from the Windows clipboard.
+5. **Windows UI Automation (UIA)**: Traverses the accessibility tree of the VMware Workstation application to locate modal dialogs, license prompts, and installer buttons.
+6. **Host Process Inspection**: Queries running hypervisor processes (`vmware.exe`, `vmware-vmx.exe`, `vmcli.exe`, `vmrun.exe`) and inspects PID lock holders.
+7. **Windows Host Services**: Manages and queries VMware host daemons (`VMAuthdService`, `VMnetDHCP`, `VMware NAT Service`, `VMUSBArbService`) via the Windows Service Control Manager.
+8. **Host Networking Interfaces**: Discovers VMnet adapters, parses active DHCP lease records (`vmnetdhcp.leases`), and queries NAT rules (`vmnetnat.conf`).
+9. **Host Boundary Filesystem**: Provides secure, path-contained file operations (`PathGuard`) for staging answer files, ISOs, and reading logs.
+10. **Bridge Health & Lifecycle**: Provides live health checks (`bridge.health`), dynamic capability discovery (`bridge.capabilities`), and request cancellation tokens.
 
-### 3.2 Post-Execution Verification
-- Hypervisor commands returning exit code 0 are not trusted blindly.
-- The server independently queries the hypervisor state (`vmcli Power query`, `dictTool query`, or DHCP leases) to ensure the state transition actually completed.
-
-### 3.3 Compensation & Rollback
-- If an operation fails mid-pipeline during a multi-stage workflow (e.g., ISO injection fails after disk creation), the workflow engine rolls back changes (deleting staged disks or reverting to original configuration backups).
+### 3.4 Host Bridge Security Guardrails
+- **No Arbitrary Command Execution**: The bridge does **not** expose a general-purpose "exec arbitrary command" endpoint. Only explicit, whitelisted hypervisor and diagnostic tools are exposed.
+- **Request Deadlines & Cancellation**: Every bridge request carries a strict deadline; if the client disconnects or issues a cancel notification, the bridge immediately cancels the underlying operation.
+- **Strict Path Containment**: All file operations processed by the bridge must satisfy `PathGuard` confinement against `allowed_roots`.
 
 ---
 
-## 4. Error Handling Taxonomy
+## 4. Unified Tool Interface Across All Deployments
 
-Errors are classified and structured to provide clear, actionable diagnostic data to the AI agent:
+Regardless of whether the server runs in Native Windows mode or Docker mode:
+
+1. **Identical Surface**: All 131 tool names, parameter names, types, descriptions, and JSON Schemas remain 100% identical.
+2. **Identical Error Taxonomy**: Consistent error codes (`ERR_VM_LOCKED`, `ERR_READ_ONLY_MODE`, `ERR_PATH_TRAVERSAL`, `ERR_UNAUTHORIZED_HOST_EXECUTION`, `ERR_CONFIRMATION_REQUIRED`).
+3. **Structured Unsupported-Capability Responses**:
+   - If a specific capability cannot be fulfilled in a given environment (for example, Win32 GUI automation called in Docker without an active Host Bridge pairing), the server **never returns simulated success**.
+   - It returns a structured `ERR_UNSUPPORTED_CAPABILITY` error detailing the missing prerequisite and exact remediation:
 
 ```json
 {
   "success": false,
   "error": {
-    "code": "VM_LOCKED_BY_PROCESS",
-    "category": "HYPERVISOR_LOCK",
-    "message": "Virtual machine cannot power on because the disk or configuration is locked.",
+    "code": "ERR_UNSUPPORTED_CAPABILITY",
+    "category": "CAPABILITY",
+    "message": "Win32 GUI desktop automation requires an active Windows Host Bridge connection in interactive user session.",
     "details": {
-      "vmx_path": "C:\\Virtual Machines\\Ubuntu\\Ubuntu.vmx",
-      "lock_directory": "C:\\Virtual Machines\\Ubuntu\\Ubuntu.vmdk.lck",
-      "locking_pid": 29708,
-      "process_active": false
+      "requested_operation": "gui_click",
+      "deployment_mode": "docker",
+      "host_bridge_status": "disconnected"
     },
-    "remediation": "The locking process is no longer running. Execute 'diagnostics_clean_stale_locks' to release the lock safely."
+    "remediation": "Start the Windows Host Bridge in your Windows desktop session ('python -m vmware_mcp.bridge') and configure the pairing token."
   }
 }
 ```
 
-### Core Error Categories:
-1. `HYPERVISOR_LOCK`: Stale or active `.lck` directories.
-2. `STATE_CONFLICT`: Operation incompatible with current VM power state.
-3. `GUEST_AUTH_FAILURE`: Invalid guest OS username/password.
-4. `TOOLS_NOT_RUNNING`: VMware Tools absent or unresponsive.
-5. `WHP_HYPERVISOR_CONFLICT`: Host CPU virtualization conflict with Hyper-V.
-6. `DISK_CHAIN_CORRUPTED`: Snapshot CID mismatch in VMDK descriptors.
-7. `TIMEOUT_EXCEEDED`: Hypervisor or guest command failed to return within deadline.
+---
+
+## 5. Dual Control System: Headless vs GUI Arbitration
+
+Every applicable virtual machine operation is architected with dual control pathways:
+
+```mermaid
+flowchart TD
+    Operation["Requested VM Operation<br/>(e.g., Power State, Inspect Screen, Send Input)"]
+    Arbitrator{"Backend Arbitrator<br/>(Check Prerequisites & Live Capabilities)"}
+    
+    subgraph Headless_Pathways ["Headless Control Layer (Primary / Default)"]
+        H_CLI["Hypervisor CLI<br/>(vmcli, vmrun, dictTool)"]
+        H_REST["VMware REST API<br/>(vmrest.exe)"]
+        H_TOOLS["VMware Tools<br/>(vmtoolsd VIX Interface)"]
+        H_NET["Network Remoting<br/>(SSH / WinRM)"]
+        H_VNC["RFB / VNC Socket<br/>(Hypervisor Framebuffer)"]
+    end
+
+    subgraph GUI_Pathways ["GUI Control Layer (Interactive Fallback / Specialized)"]
+        G_MKS["vmcli MKS Capture<br/>(Headless Framebuffer PNG)"]
+        G_WIN32["Win32 Desktop Windows<br/>(FindWindow, PrintWindow)"]
+        G_UIA["Windows UI Automation<br/>(Inspect Dialogs & Controls)"]
+        G_INPUT["HID Virtual Injection<br/>(SendInput, Scancodes)"]
+        G_CLIP["Windows Clipboard<br/>(Text / Bitmap Exchange)"]
+    end
+
+    Operation --> Arbitrator
+    Arbitrator -->|Headless Preferred / Available| Headless_Pathways
+    Arbitrator -->|GUI Required / Modal Dialog / BIOS Boot| GUI_Pathways
+```
+
+### Control Pathway Arbitration Matrix:
+
+| Operation Category | Headless Control Mechanism | GUI Control Mechanism | Selection & Fallback Logic |
+| :--- | :--- | :--- | :--- |
+| **Power Lifecycle** | `vmrun start ... nogui`, `vmrun stop` | `vmware.exe -x`, GUI window close | Prefer Headless; fallback to GUI spawn when visual desktop requested (`headless=False`). |
+| **Configuration** | `dictTool.exe`, `VMXConfigEngine` | VMware Workstation VM Settings Dialog (UIA) | 100% Headless via `dictTool`; GUI editing disallowed to prevent file locking conflicts. |
+| **Display Capture** | `vmcli MKS captureScreenshot` (framebuffer) | Win32 `PrintWindow` / Desktop Window Grab | Prefer Headless MKS (works without guest login); fallback to Win32 window grab if MKS fails. |
+| **Keyboard Injection** | VMware Tools `typeKeystrokesInGuest` | `vmcli MKS sendKeySequence`, Win32 `SendInput` | Prefer MKS scancodes (works in BIOS/GRUB); fallback to VMware Tools inside guest OS. |
+| **Mouse Interaction** | In-guest script automation | Win32 `SendInput` / Window Coordinate Mapping | Prefer in-guest automation; fallback to GUI click for OS installer buttons. |
+| **Guest Commands** | VMware Tools (`runProgramInGuest`), SSH, WinRM | GUI Terminal typing + screenshot OCR | 100% Headless via Tools or SSH; GUI fallback only for rescue shells without network/tools. |
+| **File Transfers** | `CopyFileFromHostToGuest`, Shared Folders | Clipboard text paste / Base64 script injection | Prefer Headless binary transfer; fallback to clipboard injection if tools offline. |
+
+---
+
+## 6. Dynamic Capability Registry
+
+The MCP server maintains an active, self-introspecting Capability Registry exposed via `vmware_get_capabilities`:
+
+### Registry Data Structure:
+```json
+{
+  "deployment_mode": "native", // "native" | "docker"
+  "hypervisor": {
+    "product": "VMware Workstation Pro",
+    "version": "25.0.1",
+    "build": "25219725",
+    "release_series": "25H2",
+    "is_supported": true,
+    "install_path": "C:\\Program Files (x86)\\VMware\\VMware Workstation"
+  },
+  "host": {
+    "os": "Windows 11 (10.0.22631)",
+    "whp_mode": true,
+    "hyperv_active": true,
+    "interactive_desktop": true,
+    "user_session_id": 1
+  },
+  "host_bridge": {
+    "status": "connected", // "connected" | "disconnected" | "in_process"
+    "version": "1.0.0",
+    "transport": "named_pipe", // "named_pipe" | "authenticated_http"
+    "capabilities": [
+      "win32_window_management",
+      "mks_screenshot",
+      "hid_input_injection",
+      "clipboard_sync",
+      "ui_automation",
+      "host_service_control"
+    ]
+  },
+  "available_backends": {
+    "vmrun": true,
+    "vmcli": true,
+    "dict_tool": true,
+    "vdiskmanager": true,
+    "vmrest": false,
+    "vnc": true,
+    "win32_gui": true
+  },
+  "operational_modes": {
+    "read_only": false,
+    "confirmation_required": true,
+    "path_containment_enforced": true
+  },
+  "total_registered_tools": 131
+}
+```
+
+---
+
+## 7. Security Architecture & Threat Model
+
+```
+┌────────────────────────────────────────────────────────┐
+│                   AI MCP Client / Agent                │
+│         (External LLM, Antigravity, Claude, Codex)     │
+└───────────────────────────┬────────────────────────────┘
+                            │ MCP Protocol (JSON-RPC 2.0 / stdio / HTTP)
+┌───────────────────────────▼────────────────────────────┐
+│         Universal VMware MCP Core Security Engine      │
+│  [PermissionController] [PathGuard] [HostGuard]        │
+│  [SecretRedactor]       [CredentialVault]              │
+└─────────────┬────────────────────────────┬─────────────┘
+              │ Direct In-Process (Native) │ Authenticated IPC (Docker)
+              │                            │ [HMAC / Pairing Token]
+┌─────────────▼─────────────┐ ┌────────────▼─────────────┐
+│  Native Windows Execution │ │    Windows Host Bridge   │
+│  (Subprocess shell=False) │ │    (User Session 1+)     │
+└─────────────┬─────────────┘ └────────────┬─────────────┘
+              │                            │
+┌─────────────▼────────────────────────────▼─────────────┐
+│           VMware Workstation 25H2 Hypervisor           │
+│        (vmcli, vmrun, dictTool, vdiskmanager)          │
+└────────────────────────────────────────────────────────┘
+```
+
+### Core Security Guarantees:
+1. **Container-to-Host Authentication**: Docker-to-Host Bridge communication requires a shared machine-bound pairing secret and HMAC-SHA256 signatures with timestamp anti-replay verification (5-minute tolerance window).
+2. **Zero Arbitrary Host Execution**: Neither the MCP Server nor the Host Bridge allows arbitrary command strings. Only explicitly whitelisted hypervisor and diagnostic binaries can be spawned.
+3. **Command Injection Immunity**: Subprocesses are spawned exclusively via argument vectors (`List[str]`) with `shell=False`.
+4. **PathGuard Directory Confinement**: All file paths (VMX, VMDK, ISO, logs) are canonicalized, checked for null-byte poisons (`\x00`), protected against Windows legacy DOS device names (`CON`, `PRN`, `AUX`, `NUL`, `COM1-9`, `LPT1-9`), and constrained within `allowed_roots`.
+5. **Critical Root Deletion Defense**: Impossible to delete host root folders (`C:\`, `C:\Windows`, `C:\Program Files`, user profile directories).
+6. **Encrypted In-Guest Credential Vault**: Guest OS passwords stored with AES-GCM machine-bound encryption; never leaked into LLM context prompts or audit logs.
+7. **Automated Secret Scrubbing**: `SecretRedactor` recursively redacts credentials, private keys, and authorization headers from all logs, error objects, and tool returns.
+
+---
+
+## 8. Portability & Component Decoupling
+
+The codebase enforces strict modular boundaries:
+- **`vmware_mcp.core`**: Pure hypervisor logic, VMX parsers, state machines, and hardware algorithms. Zero dependency on MCP SDK or transport protocols.
+- **`vmware_mcp.bridge`**: Standalone, versioned Windows Host Bridge module capable of running as an independent daemon or in-process.
+- **`vmware_mcp.server`**: Protocol adapters exposing tools and resources over stdio or Streamable HTTP/SSE.
+- **Zero AI Framework Coupling**: Completely independent of Google GenAI SDK, Anthropic SDK, LangChain, or Codex client packages. Any standard MCP client connects seamlessly.

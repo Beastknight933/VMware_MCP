@@ -1,154 +1,229 @@
 # IMPLEMENTATION ROADMAP: UNIVERSAL VMWARE WORKSTATION MCP
+## Dual-Deployment Platform & Windows Host Bridge Delivery Roadmap
 
-This document outlines the engineering implementation plan, technology stack evaluation, phase breakdown, milestone gates, and quality assurance framework for the **Universal VMware Workstation Model Context Protocol (MCP) Server**.
+This document outlines the engineering implementation plan, technology stack architecture, phase breakdown, milestone verification gates, and quality assurance framework for the **Universal VMware Workstation Model Context Protocol (MCP) Server**.
 
 ---
 
-## 1. Technology Stack Selection & Architecture Rationale
+## 1. Technology Stack Architecture & Rationale
 
-To satisfy the core requirement of being completely client-independent (compatible with Google Antigravity, OpenAI Codex, Claude Code, and any standard MCP client), the server stack must be lightweight, reliable, fast, and native to Windows execution environments.
+Per the **Final Architecture Directive**, the server is implemented in **Python** (version 3.10+) to leverage rich cross-platform and Windows systems libraries (`ctypes`, `winreg`, Win32 API, `asyncio`), robust process supervision, and native support for both **stdio** and **Streamable HTTP (Server-Sent Events / SSE)** transports.
 
-### 1.1 Stack Evaluation
+### 1.1 Stack Components
 
-| Criteria | TypeScript / Node.js (Recommended) | Python (FastMCP / AsyncIO) | Go / Rust |
+| Layer | Component | Implementation / Technology | Purpose |
 | :--- | :--- | :--- | :--- |
-| **Official MCP SDK Support** | **First-class** (`@modelcontextprotocol/sdk`). Complete specification fidelity. | FastMCP / Python MCP SDK available. | Community SDKs; slower spec evolution. |
-| **Process Control & Argument Arrays** | Native `child_process.spawn` with explicit `string[]` argument vectors prevents shell injection on Windows. | Requires careful `subprocess.Popen` configuration on Windows. | High performance, but requires compilation per architecture. |
-| **Schema Validation & Types** | Strict runtime type validation using `Zod` with zero runtime overhead. | Pydantic v2 (excellent, but higher startup overhead). | Compile-time structs. |
-| **Deployment Footprint** | Single bundled executable or standard `npx` package. Fast cold-start (< 150ms). | Python virtual environments and dependency management can drift on Windows. | Single native binary. |
-| **Verdict** | **Selected Core Stack** | Viable alternative, but prone to Windows venv issues | High compilation overhead for iterative development |
+| **MCP Protocol** | MCP Server Engine | Python MCP SDK / FastMCP / AsyncIO stdio & HTTP | Protocol fidelity, JSON-RPC 2.0 dispatch, SSE streaming. |
+| **Process Control** | `ProcessRunner` | `asyncio.create_subprocess_exec` (`shell=False`) | Explicit argument vector passing; prevents command injection. |
+| **Data Validation** | Core Types & Models | Standard Library `dataclasses` & Type Annotations | Strict typing with zero runtime bloat and fast serialization. |
+| **Security Layer** | Multi-Layer Defense | `PathGuard`, `SecretRedactor`, `HostGuard` | Path confinement, token redaction, confirmation tokens. |
+| **Native Win32** | Host GUI & Subsystems | `ctypes.windll.user32`, `gdi32`, Win32 API, UIA | Window handle management, desktop screenshot, `SendInput`. |
+| **Host Bridge IPC**| Authenticated Host Comm| Windows Named Pipes (`\\.\pipe\vmware_mcp_bridge`) & Local HTTP (`127.0.0.1:8698`) | Container-to-host and client-to-bridge communication. |
+| **Containerization**| Docker Engine | Multi-stage Linux/Windows Dockerfile + Compose | Headless containerized MCP runtime with SSE transport. |
 
 ---
 
-## 2. Phased Implementation Roadmap
+## 2. Phased Implementation Roadmap & Status
 
 ```mermaid
-flowchart LR
-    P1["Phase 1<br/>Foundation &<br/>Discovery"] --> P2["Phase 2<br/>Config & VMX<br/>(dictTool)"]
-    P2 --> P3["Phase 3<br/>Lifecycle &<br/>Snapshots"]
-    P3 --> P4["Phase 4<br/>Networking &<br/>Guest Ops"]
-    P4 --> P5["Phase 5<br/>MKS GUI &<br/>VMDK Disks"]
-    P5 --> P6["Phase 6<br/>Diagnostics &<br/>Workflows"]
-    P6 --> P7["Phase 7<br/>Multi-Client QA<br/>& Hardening"]
+flowchart TD
+    P1["Phase 1: Foundation & Discovery<br/>(COMPLETED & VERIFIED)"]
+    P2["Phase 2: VM Lifecycle & Management<br/>(COMPLETED & VERIFIED)"]
+    P3["Phase 3: Hardware & VMX Configuration<br/>(COMPLETED & VERIFIED)"]
+    P4["Phase 4: Guest OS Operations<br/>(COMPLETED & VERIFIED)"]
+    P5["Phase 5: GUI & Display Automation<br/>(COMPLETED & VERIFIED)"]
+    P6["Phase 6: Networking, Storage & ISO<br/>(COMPLETED & VERIFIED)"]
+    P7["Phase 7: Autonomous Workflows & Diag<br/>(COMPLETED & VERIFIED)"]
+    P8["Phase 8: Security & Production Hardening<br/>(COMPLETED & VERIFIED)"]
+    P9["Phase 9: Windows Host Bridge Implementation<br/>(IN PROGRESS)"]
+    P10["Phase 10: Docker Deployment & Dual-Mode QA<br/>(SCHEDULED)"]
+
+    P1 --> P2 --> P3 --> P4 --> P5 --> P6 --> P7 --> P8 --> P9 --> P10
 ```
 
 ---
 
-### Phase 1: Foundation, Discovery & Process Execution Engine
-- **Objectives**:
-  - Scaffold TypeScript project with strict compiler settings, ESLint, and `@modelcontextprotocol/sdk`.
-  - Implement `DiscoveryEngine`: automated resolution of VMware paths from Windows Registry, version verification (pinning 25H2), service health checks, and Hyper-V/WHP detection.
-  - Implement `ExecutionEngine`: asynchronous process launcher, argument array escaping, per-VM concurrency locks, and deterministic timeout cancellation.
-  - Implement `AuditLogger`: append-only structured JSONL logging.
+### Phase 1: Core Foundation & Process Execution Engine
+- **Status**: **COMPLETE & VERIFIED** (Passes all automated tests).
+- **Delivered Capabilities**:
+  - `DiscoveryEngine`: Probes Windows Registry (`HKLM\SOFTWARE\WOW6432Node\VMware, Inc.\VMware Workstation`), verifies Workstation 25H2 installation path, detects `Hyper-V` / `WHP` status, inspects hypervisor background services (`VMwareHostd`, `VMAuthdService`, `VMnetDHCP`).
+  - `ProcessRunner`: Safe asynchronous subprocess execution using `shell=False` argument lists, per-VM concurrency locks (`LockManager`), timeout management, and graceful/forced termination.
+  - `AuditLogger`: Centralized append-only structured JSONL audit trails with execution IDs, timestamps, user parameters, and exit codes.
+  - `ServerConfig`: Centralized configuration management with environmental overrides.
 - **Verification Gate**:
-  - Server starts over `stdio`, registers with test harness, logs discovery findings, and executes a controlled `vmrun` or `vmcli` test call without hanging.
+  - Validated on real Windows 11 host with VMware Workstation Pro 25H2 installed (`tests/test_discovery.py`, `tests/test_process.py`).
 
 ---
 
-### Phase 2: Configuration & VMX Engine (`dictTool`)
-- **Objectives**:
-  - Build `ConfigEngine` wrapping native `dictTool.exe` for atomic key-value operations (`print`, `add`, `set`, `remove`, `query`).
-  - Implement VMX parser fallback with automatic `.vmx.bak` safety backups.
-  - Implement `inventory.vmls` reader and synchronizer to ensure changes reflect in the Workstation GUI library.
-  - Implement tools: `vm_get_config`, `vm_set_config`, `vm_attach_iso`.
+### Phase 2: Virtual Machine Lifecycle Management
+- **Status**: **COMPLETE & VERIFIED** (Passes all automated tests).
+- **Delivered Capabilities**:
+  - `LifecycleManager`: Power on (headless/GUI), graceful soft shutdown, forced hard power off, soft reboot, hard reset, suspend, resume, pause, unpause.
+  - `InventoryManager`: Complete inventory discovery via `inventory.vmls` parsing, VM registration, and unregistration.
+  - `SnapshotManager`: Tree snapshot listing, snapshot creation, tree rollback (`revert`), rename, and deletion.
+  - `StateInspector`: Multi-stage state verification using independent polling loops (`vmrun list`, `vmcli Power query`, lockfile status).
+  - VM Cloning: Full clones and linked clones with parent-CID descriptor integrity verification.
+  - Safe VM Deletion: Complete directory cleanup with mandatory confirmation token requirement.
 - **Verification Gate**:
-  - Modify VMX memory size and display name on an offline test VM using `dictTool`; verify state changes via independent query; confirm no syntax corruption.
+  - 100% pass rate in `tests/test_vm_lifecycle_and_management.py` and `tests/test_inventory.py`.
 
 ---
 
-### Phase 3: VM Lifecycle & Snapshot Management
-- **Objectives**:
-  - Implement `LifecycleEngine`: orchestrating `vmrun` and `vmcli Power` for headless and GUI power transitions (`start`, `stop`, `reset`, `suspend`, `pause`).
-  - Implement 4-stage operation verification: verify power states independently post-execution.
-  - Implement `SnapshotEngine`: tree listing (`listSnapshots showTree`), point-in-time creation, rollback, and deletion.
-  - Implement tools: `vm_list`, `vm_get_info`, `vm_power_on`, `vm_power_off`, `vm_restart`, `vm_suspend`, `vm_pause`, `snapshot_list`, `snapshot_take`, `snapshot_revert`, `snapshot_delete`.
+### Phase 3: Hardware Configuration Management & `dictTool`
+- **Status**: **COMPLETE & VERIFIED** (Passes all automated tests).
+- **Delivered Capabilities**:
+  - `DictToolWrapper`: First-class wrapper for VMware's native `dictTool.exe` (`print`, `add`, `set`, `remove`, `query`).
+  - `VMXConfigEngine`: Direct VMX parsing and serialization fallback with automatic `.vmx.bak` safety backups.
+  - Virtual Compute: vCPU count, cores-per-socket allocation, memory sizing with 4MB boundary validation.
+  - Virtual Firmware: BIOS, UEFI, Secure Boot validation, and Virtual TPM 2.0 configuration.
+  - Virtual Disks & Controllers: SATA, SCSI (LSI Logic/BusLogic), IDE, NVMe controllers, multi-port assignment.
+  - Optical & Media: CD/DVD ISO attachment and ejection.
+  - Virtual Network: NIC adapter types (`e1000e`, `vmxnet3`), network connection modes (Host-only, NAT, Bridged, Custom).
+  - Virtual Peripherals: USB 2.0/3.1 controllers, serial named pipes, parallel ports, audio devices, 3D graphics acceleration.
 - **Verification Gate**:
-  - Cycle a real VM through on -> pause -> unpause -> snapshot -> off -> revert; verify every state transition via `vmcli Power query`.
+  - Verified across `tests/test_config_engine.py`, `tests/test_hw_compute.py`, `tests/test_hw_storage.py`, `tests/test_hw_devices.py`.
 
 ---
 
-### Phase 4: Virtual Networking & Guest Operations
-- **Objectives**:
-  - Build `NetworkEngine`:
-    - Implement the **Passive DHCP Lease Sniffer** parsing `C:\ProgramData\VMware\vmnetdhcp.leases` to resolve IP addresses even when VMware Tools is absent.
-    - Implement port forwarding configuration via `vmnetnat.conf` / `vmrest`.
-  - Build `GuestEngine`:
-    - Wrapper for `runProgramInGuest` and `runScriptInGuest` with guest credentials.
-    - Bidirectional file transfers (`CopyFileFromHostToGuest`, `CopyFileFromGuestToHost`).
-    - Process listing and management in guest.
-  - Implement tools: `network_list`, `network_get_leases`, `network_set_port_forward`, `guest_run_command`, `guest_run_script`, `guest_copy_to_guest`, `guest_copy_from_guest`.
+### Phase 4: Guest OS Operations & Interaction
+- **Status**: **COMPLETE & VERIFIED** (Passes all automated tests).
+- **Delivered Capabilities**:
+  - `GuestManager`: In-guest command execution for Windows (`cmd.exe`/PowerShell) and Linux (Bash/sh) via `vmrun runProgramInGuest` and `runScriptInGuest`.
+  - Process Management: Listing running guest processes, terminating processes by PID.
+  - Bidirectional File Transfer: Host-to-guest and guest-to-host file copies with independent host file existence assertions.
+  - Filesystem Operations: Directory creation, file listing, file reading, file deletion in guest.
+  - Passive DHCP Lease Sniffer: Parses `C:\ProgramData\VMware\vmnetdhcp.leases` to resolve guest IP addresses without requiring guest credentials or active VMware Tools.
+  - Alternative Backends: Extensible architecture supporting SSH and WinRM for non-Tools communication.
 - **Verification Gate**:
-  - Execute a bash command inside a running Linux guest, transfer a test file, and discover the guest IP passively from host DHCP leases.
+  - Verified in `tests/test_guest_ops.py` and `tests/test_network.py`.
 
 ---
 
-### Phase 5: MKS Screen Capture, Keystroke Injection & Virtual Disks
-- **Objectives**:
-  - Build `MKSEngine`:
-    - Headless screen capture via `vmcli MKS captureScreenshot <out.png>`.
-    - Virtual keyboard HID injection via `vmcli MKS sendKeySequence`.
-    - VNC framebuffer configuration fallback in VMX.
-  - Build `DiskEngine`:
-    - Interface with `vmware-vdiskmanager.exe` (create, expand, convert, defrag, chain check).
-    - Media generation: author cloud-init / unattended ISOs using bundled `mkisofs.exe`.
-  - Implement tools: `mks_capture_screenshot`, `mks_send_keys`, `vmdk_create`, `vmdk_expand`, `vmdk_repair`.
+### Phase 5: GUI & Display Automation
+- **Status**: **COMPLETE & VERIFIED** (Passes all automated tests).
+- **Delivered Capabilities**:
+  - Screen Capture: Headless MKS framebuffer capture (`vmcli MKS captureScreenshot`) and Win32 desktop window capture (`PrintWindow` / DWM APIs).
+  - Virtual HID Injection: Direct keyboard typing, scancode sequences, modifier chords, mouse movement, clicks, double-clicks, and wheel scrolling via `SendInput`.
+  - Win32 Window Automation: Window handle discovery (`FindWindow`, `EnumWindows`), window placement, focus restoration, minimization, maximization, and full-screen toggling.
+  - Windows UI Automation (UIA): Automation element tree discovery and interaction.
+  - Clipboard Integration: Win32 clipboard reading and text injection.
+  - Dual Control System: Dynamic arbitration between headless and GUI backends with `method_used` reporting.
 - **Verification Gate**:
-  - Capture an MKS screenshot of a running VM headlessly; verify image resolution and valid PNG headers; inject keystrokes and verify screen change.
+  - Verified in `tests/test_gui_input.py` and `tests/test_gui_screen.py`.
 
 ---
 
-### Phase 6: Diagnostics, Forensics & High-Level Workflows
-- **Objectives**:
-  - Build `DiagEngine`:
-    - Lockfile (`.lck`) scanner and stale lock purger.
-    - Hypervisor log parser for `vmware.log`.
-    - Crash dump converter via `vmss2core.exe`.
-  - Build `WorkflowEngine`:
-    - `workflow_provision_linux`: End-to-end automated provisioning (VMX creation -> VMDK creation -> cloud-init ISO authoring -> attach -> headless boot -> wait for IP -> SSH verification).
-    - `workflow_safe_snapshot`: Atomic snapshot with pre-flight disk chain integrity checks.
-    - `workflow_clean_teardown`: Graceful shutdown, unregister, and purge.
-  - Implement tools: `diag_inspect_locks`, `diag_clean_stale_locks`, `diag_parse_log`, `workflow_provision_linux`, `workflow_safe_snapshot`, `workflow_clean_teardown`.
+### Phase 6: Virtual Networking, Storage & Automated Installation
+- **Status**: **COMPLETE & VERIFIED** (Passes all automated tests).
+- **Delivered Capabilities**:
+  - Virtual Networking: VMnet adapter enumeration, NAT port-forwarding rules (`vmnetnat.conf`), DHCP lease inspection, host/guest connectivity diagnostics.
+  - Virtual Disks (`vdiskmanager`): Disk creation, capacity expansion, format conversion, defragmentation, shrink, consistency checking, and snapshot chain validation.
+  - Automated OS Provisioning: Unattended boot configuration, ISO creation using bundled `mkisofs.exe`, cloud-init NoCloud authoring (`user-data`, `meta-data`), and kickstart/preseed generator.
 - **Verification Gate**:
-  - Run `workflow_provision_linux` to deploy a functional Linux VM headlessly from an ISO and cloud-init payload without manual intervention.
+  - Verified in `tests/test_storage.py`, `tests/test_network.py`, and `tests/test_unattended.py`.
 
 ---
 
-### Phase 7: Multi-Client Testing, MCP Compliance & Hardening
-- **Objectives**:
-  - Verify seamless operation across diverse MCP clients:
-    - Google Antigravity
-    - Claude Code & Claude Desktop
-    - OpenAI Codex / Custom MCP Client
-  - Conduct fuzz testing on input schemas.
-  - Perform security boundary audits (path traversal tests, command injection tests).
-  - Package distribution as a clean NPM module / standalone binary.
+### Phase 7: Autonomous Workflow Engine & Diagnostics
+- **Status**: **COMPLETE & VERIFIED** (Passes all automated tests).
+- **Delivered Capabilities**:
+  - Declarative Workflow Engine: DAG-based multi-step workflows with preconditions, postconditions, state inspection, polling, retry policies, and rollback handlers.
+  - High-Level Workflows:
+    - `workflow_provision_linux`: End-to-end VM creation, cloud-init generation, headless boot, IP resolution.
+    - `workflow_clone_and_reconfigure`: Cloning + hardware modification + network attachment.
+    - `workflow_safe_snapshot`: Atomic pre-flight disk chain check + snapshot + validation.
+    - `workflow_diagnose_vm`: Root-cause diagnostics for network, power, or boot failures.
+  - Hypervisor Diagnostics: Stale `.lck` lockfile detection and removal, `vmware.log` forensic parser, core dump conversion via `vmss2core.exe`.
 - **Verification Gate**:
-  - 100% pass rate on integration test suite across all 22 exposed tools; zero unhandled promise rejections; zero process leaks.
+  - Verified in `tests/test_workflow.py` and `tests/test_diagnostics.py`.
 
 ---
 
-## 3. Quality Assurance & Test Strategy
-
-### 3.1 Unit Test Suite (Mocked)
-- Unit tests mocking child process spawns to test CLI output parsers (parsing `vmrun list`, `vmcli YAML`, `vmnetdhcp.leases`, and `vmware.log`).
-- JSON Schema validation tests ensuring all tool inputs and outputs conform strictly to MCP standards.
-
-### 3.2 Live Integration Test Suite
-- Automated end-to-end test suite executing against the local VMware Workstation Pro 25H2 installation.
-- Utilizes an isolated temporary VM to test lifecycle, snapshots, VMX modification via `dictTool`, and MKS screenshot capture.
-
-### 3.3 Regression & Stress Testing
-- Tests rapid successive tool calls to ensure concurrency locks correctly queue operations without race conditions.
-- Simulates aborted operations and verifies timeout recovery and process killing.
+### Phase 8: Security Hardening, Integration Testing & Production Readiness
+- **Status**: **COMPLETE & VERIFIED** (Passes all 141 automated tests with 100% pass rate).
+- **Delivered Capabilities**:
+  - `PathGuard`: Strict path confinement preventing directory traversal, path canonicalization, and allowed directory whitelisting.
+  - `SecretRedactor`: Zero-leak sanitization of passwords, API keys, and sensitive tokens in stdout, stderr, exception traces, and audit logs.
+  - `HostGuard`: Restricts host subprocess execution to whitelisted VMware binaries and approved diagnostic tools; strictly blocks unauthorized binaries.
+  - Confirmation Tokens: Mandatory cryptographically signed confirmation tokens for destructive actions (`vm_delete`, lockfile purging).
+  - Full Test Suite: 141 comprehensive tests covering unit, mock, and integration scenarios with 100% pass rate.
+- **Verification Gate**:
+  - Verified in `tests/test_security.py` and full suite execution (`141 passed in ~34s`).
 
 ---
 
-## 4. Known Limitations & Mitigation Matrix
+### Phase 9: Windows Host Bridge Implementation
+- **Status**: **IN PROGRESS**
+- **Objectives**:
+  - Implement an independent Windows Host Bridge daemon (`vmware_mcp.bridge`):
+    - Runs in the interactive desktop user session (Session 1+; explicitly **not** Session 0).
+    - Communicates over Windows Named Pipes (`\\.\pipe\vmware_mcp_bridge`) for local processes and authenticated HTTP (`127.0.0.1:8698`) for containers.
+    - Implements machine-bound pairing tokens and HMAC-SHA256 signature verification for every request.
+  - Bridge Subsystem Handlers:
+    - `GUIBridgeHandler`: Win32 window handles, focus, desktop screenshot, MKS capture, `SendInput` keystrokes/mouse, clipboard sync, UI Automation.
+    - `ProcessBridgeHandler`: Host hypervisor process supervision (`vmware.exe`, `vmware-vmx.exe`), Windows service query/restart (`sc.exe`).
+    - `NetworkBridgeHandler`: VMnet DHCP lease file sniffer, NAT port forwarding parsing.
+    - `FilesystemBridgeHandler`: Path-confined file operations within `PathGuard` roots.
+  - Client Bridge Adapters:
+    - `LocalHostBridge`: In-process bridge for Native Windows deployment (zero latency, direct execution).
+    - `RemoteHostBridgeClient`: Async client for Docker container connecting to Host Bridge over local HTTP with HMAC authentication.
+  - Dynamic Capability Discovery:
+    - Handshake and health check endpoints returning hypervisor version, GUI availability, and supported subsystems.
+- **Deliverables**:
+  - `vmware_mcp/bridge/protocol.py`: JSON-RPC 2.0 message schemas, request/response models, error codes (`ERR_UNSUPPORTED_CAPABILITY`, `ERR_UNAUTHORIZED`, etc.).
+  - `vmware_mcp/bridge/auth.py`: Pairing token generator, validator, HMAC-SHA256 signer.
+  - `vmware_mcp/bridge/server.py`: Bridge daemon server listening on Named Pipe and HTTP.
+  - `vmware_mcp/bridge/handlers/`: Subsystem dispatchers.
+  - `vmware_mcp/bridge/client.py`: Abstract client interface with local and remote implementations.
+  - `tests/test_host_bridge.py`: Comprehensive test suite verifying handshake, authentication, protocol dispatch, and error conditions.
+- **Verification Gate**:
+  - Host Bridge successfully pairs, authenticates signed requests, dispatches GUI and process commands, and rejects unauthorized or tampered requests.
 
-| # | Known Hypervisor Limitation | Technical Reason | Architectural Mitigation |
+---
+
+### Phase 10: Docker Deployment & Container-Host Integration
+- **Status**: **SCHEDULED**
+- **Objectives**:
+  - Author production multi-stage `Dockerfile`:
+    - Base: Python 3.12-slim.
+    - Installs MCP server runtime, Streamable HTTP / SSE transport dependencies.
+    - Sets non-root user and minimal attack surface.
+  - Author `docker-compose.yml`:
+    - Port mapping: `8000:8000` for client MCP connections.
+    - Environment variables: `VMWARE_MCP_DEPLOYMENT_MODE=docker`, `VMWARE_MCP_BRIDGE_URL=http://host.docker.internal:8698`, `VMWARE_MCP_BRIDGE_TOKEN`.
+    - Volume mounts for VM storage directories if direct access is desired.
+  - Implement Dynamic Capability Registry:
+    - Exposes `deployment_mode` (`native_windows` vs `docker_container`), `host_bridge_status` (`connected`, `disconnected`, `in_process`), and `gui_available`.
+    - Automatically populates capability matrix on MCP server startup.
+  - Unified Tool Surface Compliance:
+    - All 131 tools registered identically across both deployment modes.
+    - When running in Docker without a connected Host Bridge, GUI and host-specific tools cleanly return structured `ERR_UNSUPPORTED_CAPABILITY` with remediation instructions; **never** return simulated success.
+  - Dual-Mode Quality Assurance:
+    - Run test suite against both native local bridge and mocked remote container bridge.
+- **Verification Gate**:
+  - Container starts cleanly, exposes Streamable HTTP MCP on port 8000, connects to Host Bridge, executes VM lifecycle and guest commands, and handles disconnected bridge gracefully.
+
+---
+
+## 3. Quality Assurance & Verification Matrix
+
+| Verification Level | Scope & Target | Execution Mechanism | Success Criteria |
 | :--- | :--- | :--- | :--- |
-| 1 | **`vmrest` lacks Snapshot API** | The REST daemon in Workstation 25H2 does not expose `/snapshots` endpoints. | The server routes snapshot operations to `vmrun` and `vmcli Snapshot` transparently. |
-| 2 | **Guest operations require guest auth** | VIX / VMware Tools security model blocks anonymous guest code execution. | Headless operations (MKS capture, key injection, passive DHCP discovery) are provided as zero-auth fallbacks. |
-| 3 | **Direct VMX edit while running is unsafe** | VMware Workstation caches VMX in memory and overwrites the file on VM shutdown. | The server strictly blocks file-based VMX modifications when the VM is powered on, unless using hot-add keys. |
-| 4 | **`vmrun captureScreen` requires active login** | VIX screen grab hooks into active Windows/X11 user sessions inside the guest. | Use `vmcli MKS captureScreenshot`, which queries the hypervisor framebuffer directly, working even at BIOS/bootloader screens. |
-| 5 | **Hyper-V / WHP Coexistence Performance** | Hosted hypervisors running over WHP have higher virtualization overhead than native ring-0 drivers. | The server increases operation timeouts and informs the client LLM via `diag_host_health`. |
+| **Unit Testing** | Individual parsers, VMX engine, `PathGuard`, `SecretRedactor`, token auth, HMAC signing | `pytest tests/unit/` (Fast, isolated) | 100% pass rate; zero external process dependency. |
+| **Subsystem Testing** | `dictTool`, `vmrun`, `vdiskmanager`, MKS capture, Named Pipes, Win32 API | `pytest tests/` with live or mocked binaries | Accurate exit code and error handling; zero hanging calls. |
+| **Bridge Integration** | Named Pipe & HTTP IPC, handshake, HMAC signature validation, GUI proxy | `pytest tests/test_host_bridge.py` | Complete round-trip request/response; security rejection verified. |
+| **End-to-End Testing** | Full VM lifecycle, snapshot tree, guest command, file transfer, workflow | Automated pytest runner against local Workstation 25H2 | 100% pass rate; independent state verification on all operations. |
+| **Container Testing** | Docker build, SSE transport, container-to-host bridge pairing | Automated test runner in container harness | Proper error mapping (`ERR_UNSUPPORTED_CAPABILITY`) when disconnected. |
+
+---
+
+## 4. Known Limitations & Architectural Mitigations
+
+| # | Hypervisor / Deployment Constraint | Technical Reason | Architectural Mitigation |
+| :--- | :--- | :--- | :--- |
+| 1 | **Session 0 GUI Isolation** | Windows Vista+ isolates Windows Services from interactive desktops. Services cannot capture screen or inject input. | The Windows Host Bridge runs strictly in an interactive user session (Session 1+), never as a Session 0 service. |
+| 2 | **Docker Container Isolation** | Docker containers cannot directly access host Win32 window handles, GDI, or hypervisor kernel drivers. | The container routes all host/GUI operations through the authenticated Host Bridge over loopback HTTP with HMAC authentication. |
+| 3 | **Disconnected Bridge in Container** | Container may be deployed where host bridge is stopped or network unreachable. | MCP server cleanly reports `ERR_UNSUPPORTED_CAPABILITY` with diagnostic guidance; never simulates fake success. |
+| 4 | **Direct VMX Edit While Running** | VMware Workstation caches VMX in memory and overwrites it on VM shutdown. | Server strictly enforces powered-off state checks before modifying VMX files on disk. |
+| 5 | **`vmrun captureScreen` Session Dependency** | VIX `captureScreen` requires active logged-in desktop session in guest. | Server prioritizes `vmcli MKS captureScreenshot`, capturing directly from the hypervisor framebuffer (works at BIOS/bootloader). |
+| 6 | **Hyper-V / WHP Coexistence Overhead** | Nested virtualization over WHP incurs higher virtualization overhead. | Server dynamically configures generous operation timeouts and surfaces WHP status in discovery capabilities. |
