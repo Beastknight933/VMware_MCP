@@ -3,8 +3,8 @@
 [![Architecture](https://img.shields.io/badge/Architecture-Modular%20Multi--Engine-blue.svg)](ARCHITECTURE.md)
 [![Compatibility](https://img.shields.io/badge/Target-VMware%20Workstation%2025H2-green.svg)](COMPATIBILITY.md)
 [![Protocol](https://img.shields.io/badge/Protocol-Model%20Context%20Protocol%20(MCP)-orange.svg)](API_REFERENCE.md)
-[![Tests](https://img.shields.io/badge/Tests-108%20Passing-brightgreen.svg)](tests/)
-[![Tools](https://img.shields.io/badge/Tools-121%20Exposed-purple.svg)](API_REFERENCE.md)
+[![Tests](https://img.shields.io/badge/Tests-122%20Passing-brightgreen.svg)](tests/)
+[![Tools](https://img.shields.io/badge/Tools-131%20Exposed-purple.svg)](API_REFERENCE.md)
 [![License](https://img.shields.io/badge/License-Apache%202.0-lightgrey.svg)](LICENSE)
 
 A comprehensive, client-independent, production-grade Model Context Protocol (MCP) server providing deep hypervisor control, automated provisioning, virtual hardware configuration, guest OS operations, and diagnostics for **VMware Workstation Pro 25H2** on Windows hosts.
@@ -28,7 +28,7 @@ python -m pip install -r requirements.txt
 # Run server over standard stdio
 python -m vmware_mcp
 
-# Or run automated test suite (108 tests passing)
+# Or run automated test suite (122 tests passing)
 python -m pytest -v
 ```
 
@@ -36,7 +36,7 @@ Full setup instructions for Windows, environment variables, and client configs (
 
 ---
 
-## 🛠️ Implemented Subsystems (121 Tools)
+## 🛠️ Implemented Subsystems (131 Tools)
 
 ### 1. Foundational Discovery & Diagnostics (Phase 1 - 7 Tools)
 - `vmware_health`: Full health inspection of installation, essential services, binaries, and WHP coexistence.
@@ -85,6 +85,20 @@ Full setup instructions for Windows, environment variables, and client configs (
 - **Storage & VMDK Chain Auditing**: `storage_discover_disks` (folder scanner with extent slice filtering), `storage_inspect_vmdk` (CID, parentCID, extents, ddb geometry, adapter), `storage_create_disk`, `storage_expand_disk`, `storage_convert_disk` (via native `vmware-vdiskmanager`), `storage_check_disk` (consistency `-R` and chain `-e` checks), `storage_validate_chain` (snapshot delta CID continuity validation with child dependency safety gates), `storage_discover_isos`, `storage_inspect_iso` (ISO 9660 volume descriptor check and VM mount correlation).
 - **Automated OS Installation**: `install_automated_os` (reusable end-to-end unattended installer pipeline for Ubuntu, Debian, Fedora, CachyOS/Arch, and Windows 11/Server), `install_generate_unattended_config` (synthesizes `autounattend.xml`, `preseed.cfg`, `ks.cfg`, `user-data` and packages into pure-Python 1.44MB FAT12 virtual floppy images).
 
+### 7. Autonomous Workflow Engine & Deep Diagnostics (Phase 7 - 10 Tools)
+- **Autonomous Multi-Step Workflows**:
+  - `workflow_clone_and_reconfigure`: Clones a VM and applies compute, memory, and virtual network topology reconfigurations with postcondition assertions.
+  - `workflow_run_in_guest_and_collect`: Powers on VM, executes command inside guest, and transfers resulting artifact back to host.
+  - `workflow_safe_guest_mutate`: Automated safety snapshot creation before in-guest command, verified execution, and automatic rollback on non-zero exit code.
+  - `workflow_install_guest_software`: Auto-detects guest package manager (apt, dnf, pacman, winget) and installs packages under snapshot protection.
+  - `workflow_recover_failed_install`: Cleans up interrupted or corrupt installations, purges stale `.lck` directories, and resets virtual media.
+- **Deep Hypervisor Diagnostics & Health Auditing**:
+  - `diagnose_vm_logs`: Parses and classifies errors/warnings in `vmware.log` / `mksSandbox.log`, identifies WHP/Hyper-V coexistence mode, and emits remediations.
+  - `diagnose_inspect_vm_folder`: Explains every file in a VM bundle, detects orphaned locks, and measures disk consumption.
+  - `diagnose_full_vm_report`: Consolidated audit synthesizing VMX, hardware, storage chains, networking, folder hygiene, and logs into a health rating (`HEALTHY`, `DEGRADED`, `CRITICAL`).
+  - `diagnose_vm_network`: Diagnoses why a VM cannot access the internet (boot connectivity flags, host DHCP/NAT services, DHCP leases).
+  - `diagnose_host_virtualization`: Audits host platform Hyper-V state, WHP coexistence, VMware services, and disk free space on storage volumes.
+
 ---
 
 ## 🔒 Security & Architecture Guarantees
@@ -100,7 +114,7 @@ Full setup instructions for Windows, environment variables, and client configs (
 
 1. [ARCHITECTURE.md](file:///c:/Users/gaumi/Documents/GitHub/VMware_MCP/ARCHITECTURE.md) - System architecture, multi-engine design, Mermaid sequence diagrams, state machines, and verification protocol.
 2. [CAPABILITY_MATRIX.md](file:///c:/Users/gaumi/Documents/GitHub/VMware_MCP/CAPABILITY_MATRIX.md) - Exhaustive empirical matrix mapping 72 VMware operations across REST, CLI, VMX, Guest, Host, and GUI layers.
-3. [API_REFERENCE.md](file:///c:/Users/gaumi/Documents/GitHub/VMware_MCP/API_REFERENCE.md) - Complete JSON Schema specification of all 88 exposed MCP tools.
+3. [API_REFERENCE.md](file:///c:/Users/gaumi/Documents/GitHub/VMware_MCP/API_REFERENCE.md) - Complete JSON Schema specification of all 131 exposed MCP tools.
 4. [COMPATIBILITY.md](file:///c:/Users/gaumi/Documents/GitHub/VMware_MCP/COMPATIBILITY.md) - Deep comparative analysis of VMware Workstation 25H2 vs 26H1, Hyper-V/WHP coexistence, and Linux guest support.
 5. [SECURITY_MODEL.md](file:///c:/Users/gaumi/Documents/GitHub/VMware_MCP/SECURITY_MODEL.md) - Privilege separation, path traversal containment, credential hygiene, and structured JSONL audit logging.
 6. [IMPLEMENTATION_ROADMAP.md](file:///c:/Users/gaumi/Documents/GitHub/VMware_MCP/IMPLEMENTATION_ROADMAP.md) - 7-phase roadmap, milestone gates, and quality assurance framework.

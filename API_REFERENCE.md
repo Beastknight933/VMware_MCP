@@ -1,10 +1,10 @@
 # UNIVERSAL VMWARE WORKSTATION MCP: COMPLETE API REFERENCE
 
-This document provides the formal Model Context Protocol (MCP) tool specifications for the **Universal VMware Workstation MCP Server** across Phases 1, 2, 3, 4, 5, and 6. All tools accept structured JSON arguments and return verified JSON payloads.
+This document provides the formal Model Context Protocol (MCP) tool specifications for the **Universal VMware Workstation MCP Server** across Phases 1, 2, 3, 4, 5, 6, and 7. All tools accept structured JSON arguments and return verified JSON payloads.
 
 ---
 
-## 1. Summary of Exposed Tools (121 Tools Total)
+## 1. Summary of Exposed Tools (131 Tools Total)
 
 ### Foundational Discovery & Diagnostics (Phase 1 - 7 Tools)
 1. `vmware_detect_installation`: Detects installation paths, product codes, registry keys, and available binary executables.
@@ -152,6 +152,20 @@ This document provides the formal Model Context Protocol (MCP) tool specificatio
 ### Automated OS Installation (Phase 6 - 2 Tools)
 120. `install_automated_os`: Execute end-to-end unattended virtual machine installation pipeline (provisions VM, synthesizes unattended floppy, attaches ISO, and boots).
 121. `install_generate_unattended_config`: Generate distribution-specific unattended installation files (`autounattend.xml`, `preseed.cfg`, `ks.cfg`, or cloud-init `user-data`).
+
+### Autonomous Workflow Engine (Phase 7 - 5 Tools)
+122. `workflow_clone_and_reconfigure`: Clones an existing virtual machine and applies virtual hardware reconfigurations with postcondition validation.
+123. `workflow_run_in_guest_and_collect`: Ensures VM is powered on, runs in-guest command, and transfers resulting artifact back to host.
+124. `workflow_safe_guest_mutate`: Creates a safety snapshot prior to in-guest mutation, executes command, and automatically rolls back if execution fails.
+125. `workflow_install_guest_software`: Detects guest OS package manager (apt, dnf, pacman, winget) and installs packages with automated snapshot protection.
+126. `workflow_recover_failed_install`: Diagnoses and cleans up interrupted installations, removing stale lock directories and resetting optical/floppy media.
+
+### Deep Diagnostics & System Auditing (Phase 7 - 5 Tools)
+127. `diagnose_vm_logs`: Parses and analyzes `vmware.log` / `mksSandbox.log` for PANIC, ERROR, WARNING, WHP/Hyper-V coexistence, and generates remediations.
+128. `diagnose_inspect_vm_folder`: Explains every file in a VM directory, categorizes roles (.vmx, .vmdk, .nvram, .vmsd, .lck), computes disk footprint, and detects stale locks.
+129. `diagnose_full_vm_report`: Produces consolidated multi-subsystem diagnostic audit synthesizing VMX, hardware, disk chains, folder inspection, networking, and log findings into a unified health rating (HEALTHY, DEGRADED, CRITICAL).
+130. `diagnose_vm_network`: Diagnoses VM network reachability issues (adapter disconnected at boot, VMnetDHCP / NAT service status, DHCP IP lease mapping).
+131. `diagnose_host_virtualization`: Audits host platform virtualization readiness, WHP coexistence, VMware services, and disk free space on VM storage volumes.
 
 ---
 
@@ -360,5 +374,40 @@ This allows multimodal AI models (e.g. Gemini 2.5 / Claude 3.7 / GPT-4o) to visu
   - **CachyOS / Arch Linux**: Generates automated bootstrap scripts.
   - **Windows 11 / Windows Server**: Generates `autounattend.xml` with automated partitioning, OOBE bypass, unattended admin account setup, and VM `LabConfig` registry bypasses (`BypassTPMCheck`, `BypassSecureBootCheck`, `BypassRAMCheck`, `BypassStorageCheck`).
 - **Pure-Python 1.44MB FAT12 Floppy Builder**: `UnattendedMediaBuilder.create_fat12_floppy` creates bit-accurate standard FAT12 virtual floppy images containing unattended files directly in memory with zero external dependencies, compatible with Windows Setup and Linux preseed.
+
+---
+
+## 6. Autonomous Workflow Engine & Diagnostics Architecture (Phase 7)
+
+### A. Autonomous Workflow Execution Engine (`WorkflowEngine`)
+- **Execution Subsystem**: Designed as a reliable multi-step execution engine that empowers AI agent autonomy without replacing the agent's high-level planning.
+- **Precondition Gates**: Evaluates boolean and async guards prior to action execution; halts immediately if environmental prerequisites are not satisfied, preventing destructive side effects.
+- **Retry Policies**: Configurable per-step exponential or fixed backoff (`max_retries`, `retry_delay_sec`) for transient hypervisor or network contention.
+- **Postcondition Verification**: Enforces rigorous state assertions (e.g. verifying disk files on filesystem, snapshot indices in `.vmsd`, VMX parameters re-parsed). Never reports success without positive verification.
+- **Compensating Rollbacks**: Automatically tracks completed steps and executes reverse-order rollback handlers (`rollback=_handler`) whenever an intermediate step or postcondition check fails.
+- **Structured Execution Reports (`WorkflowReport`)**: Returns duration metrics, granular step observations, failure step identifier, generated artifacts, and actionable remediation recommendations.
+
+### B. Deep Hypervisor Diagnostics Subsystem
+- **Runtime Log Analysis (`VMwareLogAnalyzer`)**:
+  - Parses verbose and classic `vmware.log` / `mksSandbox.log` entries.
+  - Automatically identifies Windows Hypervisor Platform (WHP) coexistence mode (`Hyper-V detected by CPUID`, `Syncing WHP TSCs`).
+  - Categorizes error and panic signatures (storage locks, driver crashes, MKS failures).
+  - Emits specific remediation steps based on error taxonomy.
+- **VM Folder & Storage Audit (`VMFolderAnalyzer`)**:
+  - Explains the exact functional role of every file in the VM bundle (`.vmx`, `.vmdk`, `.nvram`, `.vmsd`, `.vmss`, `.vmem`, `.log`, `.scoreboard`).
+  - Detects stale `.lck` directories when a VM is powered off, preventing failed power-on events.
+  - Aggregates true disk footprint and flags excessive snapshot delta fragmentation.
+- **Network Root-Cause Diagnosis (`VMNetworkDiagnostics`)**:
+  - Analyzes VMX network flags (`ethernet0.startConnected = "FALSE"`).
+  - Verifies Windows host services (`VMnetDHCP`, `VMware NAT Service`).
+  - Correlates MAC addresses to active DHCP leases in `vmnetdhcp.leases`.
+  - Performs non-destructive TCP/ICMP reachability probing.
+- **Host Virtualization Readiness (`HostVirtualizationDiagnostics`)**:
+  - Audits host Hyper-V state, WHP coexistence support, VMware service health, and available storage volume headroom.
+- **Unified Health Rating (`VMComprehensiveReporter`)**:
+  - Synthesizes hardware topology, storage chains, networking diagnostics, folder footprint, and recent log patterns into a consolidated rating:
+    - `HEALTHY`: All subsystems operating nominally.
+    - `DEGRADED`: Minor non-critical anomalies (e.g. low storage warning, disconnected network adapter).
+    - `CRITICAL`: Corrupted VMDK chain, stale lock collisions, or hypervisor panic.
 
 

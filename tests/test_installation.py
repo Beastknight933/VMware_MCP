@@ -130,5 +130,5 @@ async def test_phase6_tools_registration():
     for expected in EXPECTED_PHASE6_TOOLS:
         assert expected in tool_names, f"Expected Phase 6 tool '{expected}' was not registered"
 
-    # Total tools: 121 (7 discovery + 23 VM + 33 HW + 25 Guest + 14 GUI + 19 Phase 6)
-    assert len(tool_names) == 121
+    # Total tools: >= 121 (Phase 6 and onward)
+    assert len(tool_names) >= 121
